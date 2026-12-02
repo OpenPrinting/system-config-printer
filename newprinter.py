@@ -3464,14 +3464,14 @@ class NewPrinterGUI(GtkGUI):
             buttons=Gtk.ButtonsType.NONE,
             text=_("Legacy USB connection is not recommended"))
         dialog.format_secondary_text(_(
-            "Using the legacy USB connection will disable driverless\n"
-            "printing and driverless scanning for this printer.\n\n"
+            "Using a legacy USB connection will disable driverless\n"
+            "printing and scanning for this printer.\n\n"
             "You may need to install proprietary printer and scanner\n"
             "drivers.\n\n"
-            "You can cancel to keep the recommended IPP-over-USB connection.\n\n"
-            "Do you want to continue using the legacy USB connection?"))
+            "Cancel to keep the recommended IPP-over-USB connection.\n\n"
+            "Do you want to switch to the legacy USB connection?"))
         dialog.add_buttons(
-            _("Continue using USB"), Gtk.ResponseType.YES,
+            _("Use LegacyUSB"), Gtk.ResponseType.YES,
             _("Cancel"), Gtk.ResponseType.NO)
         dialog.set_default_response(Gtk.ResponseType.NO)
 
