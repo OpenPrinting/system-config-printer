@@ -77,6 +77,9 @@ HTTPS_TIMEOUT = 15.0
 TEXT_adjust_firewall = _("The firewall may need adjusting in order to "
                          "detect network printers.  Adjust the "
                          "firewall now?")
+TEXT_legacy_usb_unavailable_hint = _(
+    "Legacy USB is unavailable with your current ipp-usb version. "
+    "A newer ipp-usb (0.9.35 or later) is recommended.")
 
 def validDeviceURI (uri):
     """Returns True is the provided URI is valid."""
@@ -699,6 +702,17 @@ class NewPrinterGUI(GtkGUI):
         self.tvNPDevices.get_column(0).set_cell_data_func(
             self.tvNPDevices.get_column(0).get_cells()[0],
             self.device_cell_data_func, None)
+
+        self._legacy_usb_popover = None
+        uri_col = self.tvNPDeviceURIs.get_column(0)
+        uri_col.set_cell_data_func(
+            uri_col.get_cells()[0],
+            self.device_uri_cell_data_func, None)
+        self.tvNPDeviceURIs.get_selection().set_select_function(
+            self.device_uri_select_function, None)
+        self.tvNPDeviceURIs.set_has_tooltip(True)
+        self.tvNPDeviceURIs.connect("query-tooltip",
+                                    self.on_NPDeviceURIs_query_tooltip)
 
         # Set up filter for Models list
         self.models_liststore = self.tvNPModels.get_model()
@@ -4431,6 +4445,85 @@ class NewPrinterGUI(GtkGUI):
         self.device_row_activated (self.tvNPDevices, path, None)
         return False
 
+    def device_uri_cell_data_func(self, column, cell, model, iter, data):
+        device = model.get_value(iter, 1) if model.get_n_columns() > 1 else None
+        unavailable = bool(device and getattr(device, '_legacy_usb_unavailable', False))
+        cell.set_property('sensitive', not unavailable)
+
+    def device_uri_select_function(self, selection, model, path, *UNUSED):
+        if model and model.get_n_columns() > 1:
+            iter = model.get_iter(path)
+            device = model.get_value(iter, 1)
+            if getattr(device, '_legacy_usb_unavailable', False):
+                self._show_legacy_usb_unavailable_hint(path)
+                return False
+        return True
+
+    def on_NPDeviceURIs_query_tooltip(self, tv, x, y, keyboard_mode, tooltip):
+        if keyboard_mode:
+            path = tv.get_cursor()[0]
+            if path is None:
+                return False
+        else:
+            bin_x, bin_y = tv.convert_widget_to_bin_window_coords(x, y)
+            ret = tv.get_path_at_pos(bin_x, bin_y)
+            if ret is None:
+                return False
+            path = ret[0]
+
+        model = tv.get_model()
+        if not model or model.get_n_columns() <= 1:
+            return False
+        iter = model.get_iter(path)
+        device = model.get_value(iter, 1)
+        if getattr(device, '_legacy_usb_unavailable', False):
+            tooltip.set_text(TEXT_legacy_usb_unavailable_hint)
+            return True
+        return False
+
+    def _show_legacy_usb_unavailable_hint(self, path=None):
+        tv = getattr(self, 'tvNPDeviceURIs', None)
+        if not isinstance(tv, Gtk.Widget) or not tv.get_realized() or not tv.get_mapped():
+            return
+
+        popover = getattr(self, '_legacy_usb_popover', None)
+        if popover is None:
+            popover = Gtk.Popover.new(tv)
+            popover.set_modal(False)
+            popover.set_position(Gtk.PositionType.BOTTOM)
+            label = Gtk.Label(label=TEXT_legacy_usb_unavailable_hint)
+            label.set_line_wrap(True)
+            label.set_max_width_chars(45)
+            label.set_margin_start(10)
+            label.set_margin_end(10)
+            label.set_margin_top(8)
+            label.set_margin_bottom(8)
+            label.show()
+            popover.add(label)
+            self._legacy_usb_popover = popover
+
+        if path is not None:
+            column = tv.get_column(0)
+            rect = tv.get_cell_area(path, column)
+            if rect.width > 0 and rect.height > 0:
+                wx, wy = tv.convert_bin_window_to_widget_coords(rect.x, rect.y)
+                rect.x = wx
+                rect.y = wy
+                popover.set_pointing_to(rect)
+
+        popover.popup()
+
+    def _restore_ipp_over_usb_selection(self, model):
+        column = self.tvNPDeviceURIs.get_column(0)
+        model_iter = model.get_iter_first()
+        while model_iter:
+            dev = model.get_value(model_iter, 1)
+            if dnssdresolve.is_ipp_over_usb_device(dev):
+                self.tvNPDeviceURIs.set_cursor(model.get_path(model_iter), column, False)
+                return
+            model_iter = model.iter_next(model_iter)
+        self.tvNPDeviceURIs.set_cursor(Gtk.TreePath(0), column, False)
+
     def on_tvNPDevices_cursor_changed(self, widget):
         # Reset previous driver search result
         self.installed_driver_files = []
@@ -4451,6 +4544,8 @@ class NewPrinterGUI(GtkGUI):
         physicaldevice = model.get_value (iter, 1)
         if physicaldevice is None:
             return
+        if getattr(self, '_legacy_usb_popover', None) is not None:
+            self._legacy_usb_popover.popdown()
         self.physicaldevice = physicaldevice
         show_uris = True
         for device in physicaldevice.get_devices ():
@@ -4695,6 +4790,27 @@ class NewPrinterGUI(GtkGUI):
                     legacy_usb_devices.append(usb_dev)
                     show_uris = True
                     break
+            if not legacy_usb_devices and ippusb.get_control_api_status() == ippusb.STATUS_UNSUPPORTED:
+                ipp_dev = ipp_over_usb_devices[0]
+                usb_dev = cupshelpers.Device(
+                    "usb://",
+                    **{
+                        'device-class': 'direct',
+                        'device-info': getattr(ipp_dev, 'info', ''),
+                        'device-make-and-model': getattr(ipp_dev, 'make_and_model', ''),
+                        'device-id': getattr(ipp_dev, 'id', ''),
+                        'device-location': getattr(ipp_dev, 'location', ''),
+                    }
+                )
+                usb_dev.type = "usb"
+                usb_dev.menuentry = _("USB")
+                usb_dev._legacy_usb_unavailable = True
+                legacy_usb_devices.append(usb_dev)
+                show_uris = True
+        elif (ipp_over_usb_devices and legacy_usb_devices and
+              ippusb.get_control_api_status() == ippusb.STATUS_UNSUPPORTED):
+            for usb_dev in legacy_usb_devices:
+                usb_dev._legacy_usb_unavailable = True
 
         # Build the ordered list: IPP over USB first, then USB, then others
         ipp_over_usb_devices = sorted (ipp_over_usb_devices, key=_device_connection_sort_key)
@@ -4703,7 +4819,10 @@ class NewPrinterGUI(GtkGUI):
 
         # Track if we have both IPP-over-USB and legacy USB
         has_ipp_over_usb = len(ipp_over_usb_devices) > 0
-        has_legacy_usb = len(legacy_usb_devices) > 0
+        has_legacy_usb = any(
+            not getattr(d, '_legacy_usb_unavailable', False)
+            for d in legacy_usb_devices
+        )
         self._physicaldevice_has_both_connections = has_ipp_over_usb and has_legacy_usb
 
         n = 0
@@ -4728,6 +4847,11 @@ class NewPrinterGUI(GtkGUI):
         model = widget.get_model ()
         iter = model.get_iter (path)
         device = model.get_value(iter, 1)
+        if getattr(device, '_legacy_usb_unavailable', False):
+            self._show_legacy_usb_unavailable_hint(path)
+            self._restore_ipp_over_usb_selection(model)
+            return
+
         previous_device = getattr(self, 'device', None)
         selection_changed = (
             previous_device is None or
@@ -4740,15 +4864,7 @@ class NewPrinterGUI(GtkGUI):
 
         if selection_changed and is_selecting_legacy_usb:
             if not self._show_legacy_usb_warning():
-                column = self.tvNPDeviceURIs.get_column(0)
-                model_iter = model.get_iter_first()
-                while model_iter:
-                    dev = model.get_value(model_iter, 1)
-                    if dnssdresolve.is_ipp_over_usb_device(dev):
-                        self.tvNPDeviceURIs.set_cursor(model.get_path(model_iter), column, False)
-                        return
-                    model_iter = model.iter_next(model_iter)
-                self.tvNPDeviceURIs.set_cursor(Gtk.TreePath(0), column, False)
+                self._restore_ipp_over_usb_selection(model)
                 return
 
         if selection_changed:
