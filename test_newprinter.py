@@ -7044,3 +7044,170 @@ def test_active_ipp_usb_device_without_cups_usb_exposes_both_connections(monkeyp
     usb_dev = model.get_value(model.get_iter(Gtk.TreePath(1)), 1)
     assert usb_dev.type == "usb"
     assert usb_dev.uri == "usb://Kyocera/ECOSYS%20M2040dn?serial=VCF9192281"
+
+
+def _setup_real_newprinter_gui_with_devices(devices):
+    import os
+    os.environ["SYSTEM_CONFIG_PRINTER_UI"] = "ui"
+    gui = newprinter.NewPrinterGUI()
+    gui._host = "localhost"
+    gui.start_fetching_devices = MagicMock()
+    gui.fillDeviceTab()
+    gui.add_devices({d.uri: d for d in devices}, None, no_more=True)
+
+    dev_model = gui.tvNPDevices.get_model()
+    it = dev_model.get_iter_first()
+    target_iter = None
+    while it:
+        phys = dev_model.get_value(it, 1)
+        if phys is not None and phys.firsturi != '':
+            target_iter = it
+            break
+        it = dev_model.iter_next(it)
+    assert target_iter is not None
+    path = dev_model.get_path(target_iter)
+    gui.tvNPDevices.set_cursor(path, gui.tvNPDevices.get_column(0), False)
+    gui.on_tvNPDevices_cursor_changed(gui.tvNPDevices)
+    return gui
+
+
+def test_ipp_usb_three_states_ui_behavior(monkeypatch):
+    """Verify UI behavior across all three ipp-usb states:
+    1. Not running (unreachable)
+    2. Running but < 0.9.35 (404 on /version or 0.9.34)
+    3. Running and 0.9.35+ (valid new version)
+    """
+    import json
+    import dnssdresolve
+    import ippusb
+
+    def make_ipp_dev():
+        dev = cupshelpers.Device(
+            "ipp://Kyocera%20ECOSYS%20M2040dn%20(USB)._ipp._tcp.local/",
+            **{'device-info': 'Kyocera ECOSYS M2040dn (driverless)',
+               'device-class': 'network',
+               'device-make-and-model': 'Kyocera ECOSYS M2040dn',
+               'device-id': 'MFG:Kyocera;MDL:ECOSYS M2040dn;SN:VCF9192281;'})
+        dev.type = "ipp"
+        dev.address = "127.0.0.1"
+        dev.is_ipp_over_usb = True
+        return dev
+
+    def make_usb_dev():
+        dev = cupshelpers.Device(
+            "usb://Kyocera/ECOSYS%20M2040dn?serial=VCF9192281",
+            **{'device-info': 'Kyocera ECOSYS M2040dn',
+               'device-class': 'direct',
+               'device-make-and-model': 'Kyocera ECOSYS M2040dn',
+               'device-id': 'MFG:Kyocera;MDL:ECOSYS M2040dn;SN:VCF9192281;'})
+        dev.type = "usb"
+        return dev
+
+    # --- State 1: ipp-usb not running (unreachable) ---
+    monkeypatch.setattr(ippusb, "_request", lambda *a, **kw: (None, None))
+    gui_none = _setup_real_newprinter_gui_with_devices([make_usb_dev()])
+    uri_model = gui_none.tvNPDeviceURIs.get_model()
+    assert [uri_model.get_value(uri_model.get_iter(Gtk.TreePath(i)), 0)
+            for i in range(len(uri_model))] == ["USB"]
+    usb_row_dev = uri_model.get_value(uri_model.get_iter(Gtk.TreePath(0)), 1)
+    assert getattr(usb_row_dev, '_legacy_usb_unavailable', False) is False
+    assert gui_none.device_uri_select_function(
+        gui_none.tvNPDeviceURIs.get_selection(), uri_model, Gtk.TreePath(0)) is True
+
+    # --- State 2a: ipp-usb running, /version returns 404 (< 0.9.35) ---
+    monkeypatch.setattr(ippusb, "_request", lambda m, p, **kw: (404, "Not Found"))
+    gui_404 = _setup_real_newprinter_gui_with_devices([make_ipp_dev()])
+    uri_model = gui_404.tvNPDeviceURIs.get_model()
+    entries = [uri_model.get_value(uri_model.get_iter(Gtk.TreePath(i)), 0)
+               for i in range(len(uri_model))]
+    assert entries == ["IPP over USB", "USB"]
+    assert gui_404._physicaldevice_has_both_connections is False
+
+    ipp_row_dev = uri_model.get_value(uri_model.get_iter(Gtk.TreePath(0)), 1)
+    usb_row_dev = uri_model.get_value(uri_model.get_iter(Gtk.TreePath(1)), 1)
+    assert getattr(ipp_row_dev, '_legacy_usb_unavailable', False) is False
+    assert getattr(usb_row_dev, '_legacy_usb_unavailable', False) is True
+
+    # Cell renderer graying out (sensitive=False on row 1, True on row 0)
+    cell = Gtk.CellRendererText()
+    col = gui_404.tvNPDeviceURIs.get_column(0)
+    gui_404.device_uri_cell_data_func(col, cell, uri_model, uri_model.get_iter(Gtk.TreePath(0)), None)
+    assert cell.get_property('sensitive') is True
+    gui_404.device_uri_cell_data_func(col, cell, uri_model, uri_model.get_iter(Gtk.TreePath(1)), None)
+    assert cell.get_property('sensitive') is False
+
+    # Selection rejected, no modal dialog, non-modal hint triggered, device stays IPP over USB
+    warning_calls = []
+    hint_calls = []
+    monkeypatch.setattr(gui_404, "_show_legacy_usb_warning", lambda: warning_calls.append(True) or True)
+    monkeypatch.setattr(gui_404, "_show_legacy_usb_unavailable_hint", lambda p=None: hint_calls.append(p))
+
+    slct = gui_404.tvNPDeviceURIs.get_selection()
+    assert gui_404.device_uri_select_function(slct, uri_model, Gtk.TreePath(0)) is True
+    assert gui_404.device_uri_select_function(slct, uri_model, Gtk.TreePath(1)) is False
+    assert len(hint_calls) == 1
+    assert len(warning_calls) == 0
+
+    # Even if cursor moves to row 1 (e.g. via set_cursor/keyboard), modal is NOT shown and selection restores to row 0
+    gui_404.tvNPDeviceURIs.set_cursor(Gtk.TreePath(1), col, False)
+    gui_404.on_tvNPDeviceURIs_cursor_changed(gui_404.tvNPDeviceURIs)
+    assert len(warning_calls) == 0
+    assert len(hint_calls) >= 2
+    assert dnssdresolve.is_ipp_over_usb_device(gui_404.device) is True
+    assert gui_404.tvNPDeviceURIs.get_cursor()[0] == Gtk.TreePath(0)
+
+    # Hover / keyboard tooltip on row 1 vs row 0
+    tooltip_texts = []
+    mock_tooltip = MagicMock()
+    mock_tooltip.set_text.side_effect = tooltip_texts.append
+    monkeypatch.setattr(gui_404.tvNPDeviceURIs, "get_cursor", lambda: (Gtk.TreePath(0), col))
+    assert gui_404.on_NPDeviceURIs_query_tooltip(gui_404.tvNPDeviceURIs, 0, 0, True, mock_tooltip) is False
+    monkeypatch.setattr(gui_404.tvNPDeviceURIs, "get_cursor", lambda: (Gtk.TreePath(1), col))
+    assert gui_404.on_NPDeviceURIs_query_tooltip(gui_404.tvNPDeviceURIs, 0, 0, True, mock_tooltip) is True
+    assert len(tooltip_texts) == 1
+    assert "0.9.35" in tooltip_texts[0]
+
+    # USB-only printer while old ipp-usb is running must remain selectable
+    gui_usb_only = _setup_real_newprinter_gui_with_devices([make_usb_dev()])
+    usb_only_model = gui_usb_only.tvNPDeviceURIs.get_model()
+    assert [usb_only_model.get_value(usb_only_model.get_iter(Gtk.TreePath(i)), 0)
+            for i in range(len(usb_only_model))] == ["USB"]
+    assert getattr(usb_only_model.get_value(usb_only_model.get_iter(Gtk.TreePath(0)), 1),
+                   '_legacy_usb_unavailable', False) is False
+
+    # --- State 2b: ipp-usb running, /version returns 200 "0.9.34" with both devices discovered ---
+    monkeypatch.setattr(ippusb, "_request", lambda m, p, **kw: (200, "0.9.34") if p == "/version" else (404, ""))
+    gui_0934 = _setup_real_newprinter_gui_with_devices([make_ipp_dev(), make_usb_dev()])
+    uri_model_0934 = gui_0934.tvNPDeviceURIs.get_model()
+    assert [uri_model_0934.get_value(uri_model_0934.get_iter(Gtk.TreePath(i)), 0)
+            for i in range(len(uri_model_0934))] == ["IPP over USB", "USB"]
+    assert getattr(uri_model_0934.get_value(uri_model_0934.get_iter(Gtk.TreePath(1)), 1),
+                   '_legacy_usb_unavailable', False) is True
+
+    # --- State 3: ipp-usb running, /version returns 200 "0.9.35" ---
+    devices_resp = json.dumps({
+        "data": [{
+            "usb_MFG": "Kyocera",
+            "usb_MDL": "ECOSYS M2040dn",
+            "usb_SN": "VCF9192281",
+            "usb_URI": "usb://Kyocera/ECOSYS%20M2040dn?serial=VCF9192281",
+            "_ipp._tcp": {"printer": True, "TXT": ["usb_SER=VCF9192281"]},
+        }]
+    })
+    def mock_req_new(m, p, **kw):
+        if p == "/version":
+            return 200, "0.9.35\n"
+        if p == "/get/devices":
+            return 200, devices_resp
+        return 404, ""
+
+    monkeypatch.setattr(ippusb, "_request", mock_req_new)
+    gui_new = _setup_real_newprinter_gui_with_devices([make_ipp_dev()])
+    uri_model_new = gui_new.tvNPDeviceURIs.get_model()
+    assert [uri_model_new.get_value(uri_model_new.get_iter(Gtk.TreePath(i)), 0)
+            for i in range(len(uri_model_new))] == ["IPP over USB", "USB"]
+    assert gui_new._physicaldevice_has_both_connections is True
+    usb_new_dev = uri_model_new.get_value(uri_model_new.get_iter(Gtk.TreePath(1)), 1)
+    assert getattr(usb_new_dev, '_legacy_usb_unavailable', False) is False
+    assert gui_new.device_uri_select_function(
+        gui_new.tvNPDeviceURIs.get_selection(), uri_model_new, Gtk.TreePath(1)) is True

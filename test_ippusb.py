@@ -108,7 +108,16 @@ def test_parse_version():
     assert ippusb.parse_version("0.9.35") == (0, 9, 35)
     assert ippusb.parse_version("0.9.35-1") == (0, 9, 35, 1)
     assert ippusb.parse_version("0.9.22") == (0, 9, 22)
+    assert ippusb.parse_version("v0.9.35\n") == (0, 9, 35)
+    assert ippusb.parse_version("0.9.35-rc1") == (0, 9, 35)
     assert ippusb.parse_version("") == ()
+    assert ippusb.parse_version("   ") == ()
+    assert ippusb.parse_version(None) == ()
+    assert ippusb.parse_version(123) == ()
+    assert ippusb.parse_version("<html>500</html>") == ()
+    assert ippusb.parse_version("Not Found") == ()
+    assert ippusb.parse_version("error404") == ()
+    assert ippusb.parse_version("500") == ()
 
 
 def test_version_200_supported(tmp_path):
@@ -455,3 +464,121 @@ def test_get_devices_ignores_non_printing_scanners(tmp_path):
         assert ippusb.get_active_device(sn="SN-IPP-SCAN-ONLY", socket_path=sock_path) is None
     finally:
         server.close()
+
+
+def test_control_api_status_three_states(tmp_path):
+    # 1. Missing socket -> not running
+    missing_sock = str(tmp_path / "missing.sock")
+    assert ippusb.get_control_api_status(socket_path=missing_sock) == ippusb.STATUS_NOT_RUNNING
+    assert ippusb.get_control_api_status(socket_path=None) == ippusb.STATUS_NOT_RUNNING
+    assert ippusb.get_control_api_status(socket_path="") == ippusb.STATUS_NOT_RUNNING
+
+    # Stale socket (connection refused) -> not running
+    stale_sock = str(tmp_path / "stale.sock")
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.bind(stale_sock)
+    s.close()
+    assert ippusb.get_control_api_status(socket_path=stale_sock) == ippusb.STATUS_NOT_RUNNING
+
+    # 2a. 404 on /version -> running, unsupported (< 0.9.35)
+    sock_404 = str(tmp_path / "ctrl_404.sock")
+    srv_404 = _MockUnixSocketServer(sock_404, lambda m, p, b: (404, {}, "Not Found"))
+    try:
+        assert ippusb.get_control_api_status(socket_path=sock_404) == ippusb.STATUS_UNSUPPORTED
+        assert ippusb.get_api_version(socket_path=sock_404) == "0.9.22"
+        assert ippusb.is_control_api_available(socket_path=sock_404) is False
+    finally:
+        srv_404.close()
+
+    # 2b. 0.9.34 on /version -> running, unsupported (< 0.9.35)
+    sock_old = str(tmp_path / "ctrl_old.sock")
+    srv_old = _MockUnixSocketServer(sock_old, lambda m, p, b: (200, {}, "0.9.34\n"))
+    try:
+        assert ippusb.get_control_api_status(socket_path=sock_old) == ippusb.STATUS_UNSUPPORTED
+        assert ippusb.get_api_version(socket_path=sock_old) == "0.9.34"
+        assert ippusb.is_control_api_available(socket_path=sock_old) is False
+    finally:
+        srv_old.close()
+
+    # 3. 0.9.35+ on /version -> running, available
+    sock_new = str(tmp_path / "ctrl_new.sock")
+    srv_new = _MockUnixSocketServer(sock_new, lambda m, p, b: (200, {}, "0.9.35\n"))
+    try:
+        assert ippusb.get_control_api_status(socket_path=sock_new) == ippusb.STATUS_AVAILABLE
+        assert ippusb.get_api_version(socket_path=sock_new) == "0.9.35"
+        assert ippusb.is_control_api_available(socket_path=sock_new) is True
+    finally:
+        srv_new.close()
+
+
+def test_version_robustness_unexpected_and_timeout(tmp_path):
+    # Unexpected 500 status
+    sock_500 = str(tmp_path / "ctrl_500.sock")
+    srv_500 = _MockUnixSocketServer(sock_500, lambda m, p, b: (500, {}, "Internal Error"))
+    try:
+        assert ippusb.get_control_api_status(socket_path=sock_500) == ippusb.STATUS_UNSUPPORTED
+        assert ippusb.get_api_version(socket_path=sock_500) is None
+        assert ippusb.is_control_api_available(socket_path=sock_500) is False
+    finally:
+        srv_500.close()
+
+    # Malformed 200 body
+    for bad_body in ("", "   \n", "<html>500</html>", "not-a-version"):
+        sock_bad = str(tmp_path / "ctrl_bad.sock")
+        srv_bad = _MockUnixSocketServer(sock_bad, lambda m, p, b, body=bad_body: (200, {}, body))
+        try:
+            assert ippusb.get_control_api_status(socket_path=sock_bad) == ippusb.STATUS_UNSUPPORTED
+            assert ippusb.get_api_version(socket_path=sock_bad) is None
+            assert ippusb.is_control_api_available(socket_path=sock_bad) is False
+        finally:
+            srv_bad.close()
+
+    # Invalid HTTP response
+    sock_raw = str(tmp_path / "ctrl_raw.sock")
+    raw_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    raw_sock.bind(sock_raw)
+    raw_sock.listen(1)
+
+    def serve_garbage():
+        try:
+            c, _ = raw_sock.accept()
+            c.recv(1024)
+            c.sendall(b"NOT_HTTP\r\n")
+            c.close()
+        except OSError:
+            pass
+
+    import threading
+    t = threading.Thread(target=serve_garbage, daemon=True)
+    t.start()
+    try:
+        assert ippusb.get_control_api_status(socket_path=sock_raw, timeout=0.5) == ippusb.STATUS_NOT_RUNNING
+        assert ippusb.get_api_version(socket_path=sock_raw, timeout=0.5) is None
+        assert ippusb.is_control_api_available(socket_path=sock_raw, timeout=0.5) is False
+    finally:
+        raw_sock.close()
+
+    # Timeout
+    sock_timeout = str(tmp_path / "ctrl_timeout.sock")
+    timeout_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    timeout_sock.bind(sock_timeout)
+    timeout_sock.listen(1)
+    stop_evt = threading.Event()
+
+    def serve_slow():
+        try:
+            c, _ = timeout_sock.accept()
+            stop_evt.wait(1.0)
+            c.close()
+        except OSError:
+            pass
+
+    t2 = threading.Thread(target=serve_slow, daemon=True)
+    t2.start()
+    try:
+        assert ippusb.get_control_api_status(socket_path=sock_timeout, timeout=0.1) == ippusb.STATUS_NOT_RUNNING
+        assert ippusb.get_api_version(socket_path=sock_timeout, timeout=0.1) is None
+        assert ippusb.is_control_api_available(socket_path=sock_timeout, timeout=0.1) is False
+    finally:
+        stop_evt.set()
+        timeout_sock.close()

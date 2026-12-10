@@ -32,6 +32,10 @@ from debug import debugprint
 DEFAULT_CTRL_SOCKET = "/var/ipp-usb/ctrl"
 MIN_VERSION = (0, 9, 35)
 
+STATUS_NOT_RUNNING = "not_running"
+STATUS_UNSUPPORTED = "unsupported"
+STATUS_AVAILABLE = "available"
+
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
     def __init__(self, socket_path, timeout=2.0):
@@ -47,15 +51,21 @@ class _UnixHTTPConnection(http.client.HTTPConnection):
 def parse_version(ver_str):
     if not ver_str or not isinstance(ver_str, str):
         return ()
-    digits = re.findall(r"\d+", ver_str.split()[0] if ver_str.strip() else "")
-    return tuple(map(int, digits))
+    token = ver_str.strip().split()[0] if ver_str.strip() else ""
+    match = re.match(r"^v?(\d+(?:\.\d+)+(?:[-.+~]\d+)*)", token, re.IGNORECASE)
+    if not match:
+        return ()
+    return tuple(map(int, re.findall(r"\d+", match.group(1))))
 
 
 def _request(method, path, body=None, socket_path=DEFAULT_CTRL_SOCKET, timeout=2.0):
-    if not hasattr(socket, "AF_UNIX") or not os.path.exists(socket_path):
+    if not socket_path or not isinstance(socket_path, str) or not hasattr(socket, "AF_UNIX"):
         return None, None
-    conn = _UnixHTTPConnection(socket_path, timeout=timeout)
+    conn = None
     try:
+        if not os.path.exists(socket_path):
+            return None, None
+        conn = _UnixHTTPConnection(socket_path, timeout=timeout)
         headers = {"Content-Type": "application/json"} if body is not None else {}
         data = json.dumps(body) if isinstance(body, (dict, list)) else body
         conn.request(method, path, body=data, headers=headers)
@@ -65,24 +75,44 @@ def _request(method, path, body=None, socket_path=DEFAULT_CTRL_SOCKET, timeout=2
         debugprint(f"ipp-usb: request {method} {path} failed: {e}")
         return None, None
     finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _probe_version(socket_path=DEFAULT_CTRL_SOCKET, timeout=2.0):
+    status, body = _request("GET", "/version", socket_path=socket_path, timeout=timeout)
+    if status is None:
+        return STATUS_NOT_RUNNING, None
+    if status == 404:
+        return STATUS_UNSUPPORTED, "0.9.22"
+    if status == 200 and isinstance(body, str):
+        ver = body.strip()
+        parsed = parse_version(ver)
+        if parsed:
+            state = STATUS_AVAILABLE if parsed >= MIN_VERSION else STATUS_UNSUPPORTED
+            return state, ver
+        debugprint(f"ipp-usb: unexpected /version response body: {ver!r}")
+        return STATUS_UNSUPPORTED, None
+    debugprint(f"ipp-usb: unexpected /version status {status}")
+    return STATUS_UNSUPPORTED, None
+
+
+def get_control_api_status(socket_path=DEFAULT_CTRL_SOCKET, timeout=2.0):
+    """Return STATUS_NOT_RUNNING, STATUS_UNSUPPORTED (< 0.9.35), or STATUS_AVAILABLE."""
+    state, _ = _probe_version(socket_path=socket_path, timeout=timeout)
+    return state
 
 
 def get_api_version(socket_path=DEFAULT_CTRL_SOCKET, timeout=2.0):
-    status, body = _request("GET", "/version", socket_path=socket_path, timeout=timeout)
-    if status == 200 and body:
-        return body.strip()
-    if status == 404:
-        return "0.9.22"
-    return None
+    _, ver = _probe_version(socket_path=socket_path, timeout=timeout)
+    return ver
 
 
 def is_control_api_available(socket_path=DEFAULT_CTRL_SOCKET, timeout=2.0):
-    ver = get_api_version(socket_path=socket_path, timeout=timeout)
-    return bool(ver and parse_version(ver) >= MIN_VERSION)
+    return get_control_api_status(socket_path=socket_path, timeout=timeout) == STATUS_AVAILABLE
 
 
 def _normalize_usb_uri(uri):
