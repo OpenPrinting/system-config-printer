@@ -248,7 +248,10 @@ class PrinterPropertiesDialog(GtkGUI):
         self.dialog.connect ('response', self.printer_properties_response)
 
         # Printer Properties tree view
-        col = Gtk.TreeViewColumn ('', Gtk.CellRendererText (), markup=0)
+        cell = Gtk.CellRendererText ()
+        cell.set_property ('xpad', 10)
+        cell.set_property ('ypad', 4)
+        col = Gtk.TreeViewColumn ('', cell, markup=0)
         self.tvPrinterProperties.append_column (col)
         sel = self.tvPrinterProperties.get_selection ()
         sel.connect ('changed', self.on_tvPrinterProperties_selection_changed)
