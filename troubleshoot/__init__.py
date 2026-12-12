@@ -21,6 +21,7 @@
 
 from gi.repository import Gdk
 from gi.repository import Gtk
+from importlib import import_module
 import pprint
 import sys
 import datetime
@@ -357,14 +358,11 @@ QUESTIONS = ["Welcome",
 
 def run (quitfn=None, parent=None):
     troubleshooter = Troubleshooter (quitfn, parent=parent)
-    modules_imported = []
-    for module in QUESTIONS:
+    for name in QUESTIONS:
         try:
-            if not module in modules_imported:
-                exec ("from .%s import %s" % (module, module))
-                modules_imported.append (module)
-
-            exec ("%s (troubleshooter)" % module)
+            module = import_module ("." + name, __package__)
+            question = getattr (module, name)
+            question (troubleshooter)
         except:
             troubleshooter._report_traceback ()
     return troubleshooter
