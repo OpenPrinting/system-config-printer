@@ -24,6 +24,7 @@ from gi.repository import Gtk
 import pprint
 import sys
 import datetime
+import importlib
 import time
 import traceback
 
@@ -357,14 +358,15 @@ QUESTIONS = ["Welcome",
 
 def run (quitfn=None, parent=None):
     troubleshooter = Troubleshooter (quitfn, parent=parent)
-    modules_imported = []
     for module in QUESTIONS:
         try:
-            if not module in modules_imported:
-                exec ("from .%s import %s" % (module, module))
-                modules_imported.append (module)
-
-            exec ("%s (troubleshooter)" % module)
+            # Each question lives in a submodule of the same name, which
+            # defines a class of that name.  Don't use exec() for this:
+            # since Python 3.13 (PEP 667) names bound by exec() in a
+            # function are not visible to a later exec(), so the bare
+            # name would resolve to the submodule instead of the class.
+            mod = importlib.import_module (".%s" % module, __package__)
+            getattr (mod, module) (troubleshooter)
         except:
             troubleshooter._report_traceback ()
     return troubleshooter
