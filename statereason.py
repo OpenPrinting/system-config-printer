@@ -57,6 +57,7 @@ class StateReason:
 
         if (self.reason.endswith ("-report") or
             self.reason in ["connecting-to-device",
+                            "cups-waiting-for-job-completed",
                             "cups-ipp-missing-cancel-job",
                             "cups-ipp-missing-get-job-attributes",
                             "cups-ipp-missing-get-printer-attributes",
