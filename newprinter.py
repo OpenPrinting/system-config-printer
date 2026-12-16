@@ -519,8 +519,6 @@ class NewPrinterGUI(GtkGUI):
         self._cancelled = False
         self._blocking_operation_depth = 0
         self._blocking_busy_stack = []
-        self._pending_network_discovery = None
-        self._deferred_network_discovery = None
         self.nextnptab_rerun = False
         self.printers = {} # set in init()
         self.recommended_model_selected = False
@@ -3089,7 +3087,8 @@ class NewPrinterGUI(GtkGUI):
         # IPP-over-USB counterpart discovered during the network/DNS-SD phase.
         self._pending_devices = result.copy()
 
-        self.check_firewall_before_network_discovery (current_uri)
+        # Now start a request for the network devices.
+        self.fetchDevices (network=True, current_uri=current_uri)
 
     def network_devices_reply (self, conn, result, current_uri):
         self.fetchDevices_conn._end_operation ()
@@ -3349,8 +3348,6 @@ class NewPrinterGUI(GtkGUI):
         self.devices_network_fetched = False
         self._legacy_usb_cache = dnssdresolve.LegacyUSBDeviceCache ()
         self._pending_devices = None
-        self._pending_network_discovery = None
-        self._deferred_network_discovery = None
         self.tvNPDevices.set_model (model)
         self.entNPTDevice.set_text ('')
         self.expNPDeviceURIs.hide ()
@@ -3362,43 +3359,56 @@ class NewPrinterGUI(GtkGUI):
         debugprint ("Fetching devices")
         self.start_fetching_devices ()
 
-    def check_firewall_before_network_discovery (self, current_uri):
-        host = getattr (self, '_host', '') or ''
-        if (getattr (self, 'firewall', None) is not None or
-            not (host == 'localhost' or host.startswith ('/')) or
-            getattr (self, '_blocking_operation_in_flight', False) or
-            getattr (self, '_cancelled', False)):
-            self.fetchDevices (network=True, current_uri=current_uri)
+    def check_firewall_before_fetching (self):
+        # DNS-SD discovery now runs in every wizard session -- IPP-over-USB
+        # devices have to be matched against their legacy USB counterparts --
+        # and the firewall state query is a fast local D-Bus call whose
+        # reply, in the firewalld backend, is delivered synchronously
+        # anyway.  So do the check here, synchronously, before the first
+        # device fetch, instead of gating discovery on an asynchronous
+        # reply: with no reply outstanding, none can land stale in the
+        # middle of a blocking operation later on.
+        if getattr (self, 'firewall', None) is not None:
+            # Already checked
             return
 
-        pending = (self.fetchDevices_conn, current_uri)
-        self._pending_network_discovery = pending
-        firewall = None
-        delivered = False
-
-        def first_delivery ():
-            nonlocal delivered
-            if delivered:
-                return False
-            delivered = True
-            return (getattr (self, 'firewall', None) is firewall and
-                    getattr (self, '_pending_network_discovery', None) is pending)
-
-        def reply (data):
-            if first_delivery ():
-                self.on_firewall_read (data, pending)
-
-        def error (exc):
-            if first_delivery ():
-                debugprint ("Error reading firewall: %r" % exc)
-                self.firewall = None
-                self._finish_pending_network_discovery ()
+        host = getattr (self, '_host', '') or ''
+        if not (host == 'localhost' or host.startswith ('/')):
+            return
 
         try:
             firewall = self.firewall = self._get_firewall ()
-            firewall.read (reply_handler=reply, error_handler=error)
-        except Exception as exc:
-            error (exc)
+            debugprint ("Examining firewall")
+            firewall.read ()
+            if firewall.check_mdns_allowed ():
+                debugprint ("Firewall all OK, no changes needed")
+                return
+
+            secondary_text = TEXT_adjust_firewall + "\n\n"
+            secondary_text += ("- " +
+                               _("Allow all incoming mDNS traffic") + "\n")
+            firewall.add_service (firewallsettings.MDNS_SERVICE)
+
+            debugprint ("Asking for permission to adjust firewall:\n%s" %
+                        secondary_text)
+            dialog = Gtk.MessageDialog (parent=self.NewPrinterWindow,
+                                        modal=True, destroy_with_parent=True,
+                                        message_type=Gtk.MessageType.QUESTION,
+                                        buttons=Gtk.ButtonsType.NONE,
+                                        text=_("Adjust Firewall"))
+            dialog.format_secondary_markup (secondary_text)
+            dialog.add_buttons (_("Do It Later"), Gtk.ResponseType.NO,
+                                _("Adjust Firewall"), Gtk.ResponseType.YES)
+            response = dialog.run ()
+            dialog.destroy ()
+            if response == Gtk.ResponseType.YES:
+                firewall.write ()
+        except (dbus.DBusException, Exception):
+            # Never stall or break the wizard over the firewall check:
+            # fetching proceeds, and clearing self.firewall lets the
+            # post-discovery check_firewall() fallback retry later.
+            self.firewall = None
+            nonfatalException ()
 
     def _firewall_reply_is_stale (self):
         notebook = getattr (self, 'ntbkNewPrinter', None)
@@ -3407,77 +3417,16 @@ class NewPrinterGUI(GtkGUI):
                 (notebook is not None and
                  notebook.get_current_page () != self.PAGE_SELECT_DEVICE))
 
-    def _finish_pending_network_discovery (self):
-        pending = getattr (self, '_pending_network_discovery', None)
-        if pending is None:
-            return
-
-        self._pending_network_discovery = None
-        conn, current_uri = pending
-        if self.fetchDevices_conn is not conn:
-            # Cancellation or device selection already destroyed this connection.
-            return
-        if self._firewall_reply_is_stale ():
-            self.firewall = None
-            if (getattr (self, '_blocking_operation_in_flight', False) and
-                self._can_resume_network_discovery (conn)):
-                self._deferred_network_discovery = pending
-                return
-            self._drop_network_discovery (conn)
-            return
-
-        # The local fetch already started the spinner and the CUPS operation.
-        # Reuse that connection until the network reply or error closes it.
-        try:
-            self.fetchDevices (network=True, current_uri=current_uri)
-        except Exception as exc:
-            self.error_getting_devices (conn, exc)
-
-    def _can_resume_network_discovery (self, conn):
-        notebook = getattr (self, 'ntbkNewPrinter', None)
-        return (self.fetchDevices_conn is conn and
-                not getattr (self, '_cancelled', False) and
-                notebook is not None and
-                notebook.get_current_page () == self.PAGE_SELECT_DEVICE)
-
-    def _drop_network_discovery (self, conn):
-        active_conn = self.fetchDevices_conn
-        if active_conn is not None and active_conn is not conn:
-            return
-        self._pending_devices = None
-        if active_conn is conn:
-            conn._end_operation ()
-            conn.destroy ()
-            self.fetchDevices_conn = None
-        self._hide_searching_spinner ()
-
-    def _resume_deferred_network_discovery (self):
-        deferred = getattr (self, '_deferred_network_discovery', None)
-        if deferred is None:
-            return
-
-        self._deferred_network_discovery = None
-        conn, current_uri = deferred
-        if self._can_resume_network_discovery (conn):
-            self._show_searching_spinner (_("Searching for printers"))
-            self.check_firewall_before_network_discovery (current_uri)
-        else:
-            self._drop_network_discovery (conn)
-
-    def on_firewall_read (self, data, pending=None):
+    def on_firewall_read (self, data):
         # A delayed reply must not interrupt blocking work or prompt a user
         # who has left device selection. Clearing the firewall permits a retry.
         if self._firewall_reply_is_stale ():
             self.firewall = None
-            if pending is not None:
-                self._finish_pending_network_discovery ()
             return
         f = getattr (self, 'firewall', None)
         try:
             if f.check_mdns_allowed ():
                 debugprint("Firewall all OK, no changes needed")
-                if pending is not None:
-                    self._finish_pending_network_discovery ()
                 return
 
             secondary_text = TEXT_adjust_firewall + "\n\n"
@@ -3496,20 +3445,14 @@ class NewPrinterGUI(GtkGUI):
             dialog.add_buttons (_("Do It Later"), Gtk.ResponseType.NO,
                                 _("Adjust Firewall"), Gtk.ResponseType.YES)
             dialog.firewall = f
-            dialog.network_discovery = pending
             dialog.connect ('response', self.adjust_firewall_response)
             dialog.show ()
         except (dbus.DBusException, Exception):
             nonfatalException ()
-            if (pending is not None and
-                getattr (self, '_pending_network_discovery', None) is pending):
-                self.firewall = None
-                self._finish_pending_network_discovery ()
 
 
     def adjust_firewall_response (self, dialog, response):
         firewall = getattr (dialog, 'firewall', None)
-        pending = getattr (dialog, 'network_discovery', None)
         dialog.destroy ()
         if response == Gtk.ResponseType.YES:
             try:
@@ -3518,11 +3461,6 @@ class NewPrinterGUI(GtkGUI):
                 firewall.write ()
             except Exception:
                 nonfatalException ()
-
-        if pending is not None:
-            if getattr (self, '_pending_network_discovery', None) is pending:
-                self._finish_pending_network_discovery ()
-            return
 
         if firewall is not getattr (self, 'firewall', None):
             return
@@ -3546,6 +3484,7 @@ class NewPrinterGUI(GtkGUI):
         self.fetchDevices (network=True)
 
     def start_fetching_devices (self):
+        self.check_firewall_before_fetching ()
         self._show_searching_spinner (_("Searching for printers"))
 
         self.fetchDevices_conn = asyncconn.Connection ()
@@ -3663,7 +3602,6 @@ class NewPrinterGUI(GtkGUI):
                         self.cups._cancel = False
                     except AttributeError:
                         pass
-                self._resume_deferred_network_discovery ()
             else:
                 outer_spinner_text, outer_cancelable = stack[-1]
                 self._set_wizard_busy(True, outer_spinner_text, cancelable=outer_cancelable)
