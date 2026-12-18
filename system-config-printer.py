@@ -2209,8 +2209,12 @@ class GUI(GtkGUI):
                                    message_type=Gtk.MessageType.QUESTION,
                                    buttons=Gtk.ButtonsType.NONE,
                                    text=_("Would you like to print a test page?"))
-            q.add_buttons (Gtk.STOCK_CANCEL, Gtk.ResponseType.NO,
+            q.add_buttons (_("_Cancel"), Gtk.ResponseType.NO,
                            _("Print Test Page"), Gtk.ResponseType.YES)
+            q.set_default_response (Gtk.ResponseType.YES)
+            btn = q.get_widget_for_response (Gtk.ResponseType.YES)
+            if btn:
+                btn.get_style_context ().add_class ("suggested-action")
             response = q.run ()
             q.destroy ()
             if response == Gtk.ResponseType.YES:
