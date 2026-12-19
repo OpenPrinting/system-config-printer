@@ -7211,3 +7211,84 @@ def test_ipp_usb_three_states_ui_behavior(monkeypatch):
     assert getattr(usb_new_dev, '_legacy_usb_unavailable', False) is False
     assert gui_new.device_uri_select_function(
         gui_new.tvNPDeviceURIs.get_selection(), uri_model_new, Gtk.TreePath(1)) is True
+
+
+@pytest.mark.parametrize("host", ["2001:db8::42", "fe80::1%eth0", "[fe80::1%eth0]", "::1", "[::1]"])
+def test_find_network_printer_keeps_ipv6_in_host_field(host):
+    gui = newprinter.NewPrinterGUI.__new__(newprinter.NewPrinterGUI)
+    gui.entNPTDevice = Gtk.Entry()
+    gui.tvNPDevices = MagicMock()
+    gui.devices_uri_iter = MagicMock()
+    gui.btnNetworkFind = Gtk.Button()
+    gui.lblNetworkFindNotFound = Gtk.Label()
+    gui.setNPButtons = MagicMock()
+    entry = Gtk.Entry()
+    entry.connect("changed", gui.on_entNPTNetworkHostname_changed)
+
+    for i in range(1, len(host) + 1):
+        entry.set_text(host[:i])
+        assert entry.get_text() == host[:i]
+    gui.tvNPDevices.set_cursor.assert_not_called()
+    assert gui.btnNetworkFind.get_sensitive()
+
+
+def test_find_network_printer_redirects_complete_uri():
+    gui = newprinter.NewPrinterGUI.__new__(newprinter.NewPrinterGUI)
+    gui.entNPTDevice = Gtk.Entry()
+    gui.tvNPDevices = MagicMock()
+    gui.devices_uri_iter = MagicMock()
+    entry = Gtk.Entry()
+    uri = "ipp://[2001:db8::42]/ipp/print"
+    entry.set_text(uri)
+    gui.on_entNPTNetworkHostname_changed(entry)
+    assert gui.entNPTDevice.get_text() == uri
+    gui.tvNPDevices.set_cursor.assert_called_once()
+
+
+@pytest.mark.parametrize("host, raw_host, uri_host", [
+    ("2001:db8::42", "2001:db8::42", "[2001:db8::42]"),
+    ("[2001:db8::42]", "2001:db8::42", "[2001:db8::42]"),
+    ("fe80::1%eth0", "fe80::1%eth0", "[fe80::1%25eth0]"),
+    ("[fe80::1%eth0]", "fe80::1%eth0", "[fe80::1%25eth0]"),
+    ("192.0.2.1", "192.0.2.1", "192.0.2.1"),
+    ("printer.local", "printer.local", "printer.local"),
+])
+def test_find_network_printer_probe_addresses(host, raw_host, uri_host):
+    probe = newprinter.probe_printer
+    finder = probe.PrinterFinder()
+    found = []
+    with patch.object(probe, "TimedOperation"):
+        finder.find(host, found.append)
+    finder._cached_attributes = {}
+    with patch.object(probe.socket, "getaddrinfo", return_value=[]) as lookup:
+        probe.open_socket(finder.hostname, 9100)
+        lookup.assert_called_once_with(raw_host, 9100,
+                                       probe.socket.AF_UNSPEC, probe.socket.SOCK_STREAM)
+    with patch.object(probe, "open_socket") as connect:
+        finder._probe_jetdirect()
+        connect.assert_called_once_with(raw_host, 9100)
+    with patch.object(probe, "LpdServer") as server, patch.object(probe.time, "sleep"):
+        server.return_value.get_possible_queue_names.return_value = ["lp"]
+        server.return_value.probe_queue.return_value = True
+        finder._probe_lpd()
+        server.assert_called_once_with(raw_host)
+    with patch.object(probe.socket, "getaddrinfo", return_value=[]) as lookup, \
+            patch.object(probe.cups, "Connection") as connection:
+        connection.return_value.getPrinters.side_effect = cups.IPPError(0x0501, "unsupported")
+        finder._probe_ipp()
+        lookup.assert_called_once_with(raw_host, 631,
+                                       probe.socket.AF_UNSPEC, probe.socket.SOCK_STREAM)
+        connection.assert_called_once_with(host=raw_host)
+    assert [d.uri for d in found] == [
+        f"socket://{uri_host}:9100",
+        f"lpd://{uri_host}/lp",
+        f"ipp://{uri_host}:631/ipp",
+    ]
+
+
+def test_open_socket_preserves_explicit_port():
+    probe = newprinter.probe_printer
+    with patch.object(probe.socket, "getaddrinfo", return_value=[]) as lookup:
+        probe.open_socket("printer.local:9101", 9100)
+        lookup.assert_called_once_with("printer.local", "9101",
+                                      probe.socket.AF_UNSPEC, probe.socket.SOCK_STREAM)
