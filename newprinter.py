@@ -5065,8 +5065,9 @@ class NewPrinterGUI(GtkGUI):
     ### Find Network Printer
     def on_entNPTNetworkHostname_changed(self, ent):
         text = ent.get_text ()
-        if text.find (":") != -1:
-            # The user is typing in a URI.  In that case, switch to URI entry.
+        # A partially typed IPv6 address can start with a hex group and a colon.
+        ipv6_prefix = re.match(r"^\[?[0-9a-fA-F]{0,4}:", text)
+        if ":" in text and (not ipv6_prefix or "://" in text):
             ent.set_text ('')
             debugprint ("URI detected (%s) -> Enter URI" % text)
             self.entNPTDevice.set_text (text)
