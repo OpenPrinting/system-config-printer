@@ -21,7 +21,6 @@ import config
 import cups
 cups.require("1.9.50")
 import dbus
-import dbus.glib
 from gi.repository import GObject
 from gi.repository import GLib
 import time
@@ -770,6 +769,8 @@ class Monitor(GObject.GObject):
             self.received_any_dbus_signals = True
 
 if __name__ == '__main__':
+    from dbus.mainloop.glib import DBusGMainLoop
+
     class SignalWatcher:
         def __init__ (self, monitor):
             monitor.connect ('monitor-exited', self.on_monitor_exited)
@@ -828,6 +829,7 @@ if __name__ == '__main__':
             print("*%s: IPP error (%d): %s" % (obj, err, errstring))
 
     set_debugging (True)
+    DBusGMainLoop (set_as_default=True)
     m = Monitor ()
     SignalWatcher (m)
     m.refresh ()

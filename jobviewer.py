@@ -22,7 +22,6 @@ import asyncconn
 import authconn
 import cups
 import dbus
-import dbus.glib
 import dbus.service
 import threading
 import gi

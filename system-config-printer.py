@@ -27,10 +27,10 @@ import config
 import sys, os, time, re
 import _thread
 import dbus
-import dbus.mainloop.glib
+from dbus.mainloop.glib import DBusGMainLoop, threads_init
 
 # Must be initialized before any threads use D-Bus.
-dbus.mainloop.glib.threads_init()
+threads_init()
 
 import gi
 try:
@@ -2389,7 +2389,6 @@ class GUI(GtkGUI):
 
 def main(show_jobs):
     cups.setUser (os.environ.get ("CUPS_USER", cups.getUser()))
-    from dbus.glib import DBusGMainLoop
     DBusGMainLoop (set_as_default=True)
 
     if show_jobs:
