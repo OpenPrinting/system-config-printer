@@ -2216,13 +2216,15 @@ class JobViewer (GtkGUI):
             debugprint ("Printer not found")
             return
 
-        try:
-            i = reasons.index (reason)
-        except IndexError:
+        # StateReason equality compares only severity. Match the monitor's key.
+        key = reason.get_tuple ()
+        for i, current in enumerate (reasons):
+            if current.get_tuple () == key:
+                del reasons[i]
+                break
+        else:
             debugprint ("Reason not found")
             return
-
-        del reasons[i]
 
         self.update_status ()
         self.treeview.queue_draw ()
@@ -2230,9 +2232,8 @@ class JobViewer (GtkGUI):
         if not self.applet:
             return
 
-        tuple = reason.get_tuple ()
         try:
-            notification = self.state_reason_notifications[tuple]
+            notification = self.state_reason_notifications[key]
             if getattr (notification, 'closed', None) != True:
                 try:
                     notification.close ()
@@ -2241,7 +2242,7 @@ class JobViewer (GtkGUI):
                     # yet (as in bug #545733).
                     pass
 
-            del self.state_reason_notifications[tuple]
+            del self.state_reason_notifications[key]
             self.set_statusicon_visibility ()
         except KeyError:
             pass
