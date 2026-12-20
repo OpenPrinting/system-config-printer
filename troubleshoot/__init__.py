@@ -373,6 +373,7 @@ def run (quitfn=None, parent=None):
 
 if __name__ == "__main__":
     import getopt
+    from dbus.mainloop.glib import DBusGMainLoop
     try:
         opts, args = getopt.gnu_getopt (sys.argv[1:], '',
                                         ['debug'])
@@ -381,5 +382,6 @@ if __name__ == "__main__":
                 set_debugging (True)
     except getopt.GetoptError:
         pass
+    DBusGMainLoop (set_as_default=True)
     run (Gtk.main_quit)
     Gtk.main ()
