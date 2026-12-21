@@ -27,7 +27,7 @@ import pytest
 import newprinter
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk, GLib
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 import cupshelpers
 import cups
 import authconn
@@ -7232,17 +7232,54 @@ def test_find_network_printer_keeps_ipv6_in_host_field(host):
     assert gui.btnNetworkFind.get_sensitive()
 
 
-def test_find_network_printer_redirects_complete_uri():
-    gui = newprinter.NewPrinterGUI.__new__(newprinter.NewPrinterGUI)
-    gui.entNPTDevice = Gtk.Entry()
-    gui.tvNPDevices = MagicMock()
-    gui.devices_uri_iter = MagicMock()
-    entry = Gtk.Entry()
-    uri = "ipp://[2001:db8::42]/ipp/print"
-    entry.set_text(uri)
-    gui.on_entNPTNetworkHostname_changed(entry)
-    assert gui.entNPTDevice.get_text() == uri
-    gui.tvNPDevices.set_cursor.assert_called_once()
+@pytest.fixture
+def network_find_gui(monkeypatch):
+    monkeypatch.setenv("SYSTEM_CONFIG_PRINTER_UI", "ui")
+    gui = newprinter.NewPrinterGUI()
+    gui.dialog_mode = "printer"
+    gui.start_fetching_devices = MagicMock()
+    gui.fillDeviceTab()
+    model = gui.tvNPDevices.get_model()
+    gui.tvNPDevices.set_cursor(model.get_path(gui.devices_find_nw_iter))
+    return gui
+
+
+@pytest.mark.parametrize("host", ["cafe:9100", "dc1:9100", "[::1]:9100", "2001:db8:"])
+def test_find_redirects_non_ipv6_colon_input_on_submit(network_find_gui, host):
+    gui = network_find_gui
+    for i in range(1, len(host) + 1):
+        gui.entNPTNetworkHostname.set_text(host[:i])
+        assert gui.entNPTNetworkHostname.get_text() == host[:i]
+
+    with patch.object(newprinter.probe_printer, "PrinterFinder") as finder:
+        gui.btnNetworkFind.clicked()
+        finder.assert_not_called()
+
+    model = gui.tvNPDevices.get_model()
+    assert gui.tvNPDevices.get_cursor()[0] == model.get_path(gui.devices_uri_iter)
+    assert gui.entNPTDevice.get_text() == host
+    assert gui.entNPTNetworkHostname.get_text() == ""
+
+
+@pytest.mark.parametrize("host", [
+    "cafe:9100::1", "[::1]", "fe80::1%eth0", "[fe80::1%eth0]",
+    "192.0.2.1", "printer.local",
+])
+def test_find_submits_valid_hosts(network_find_gui, host):
+    gui = network_find_gui
+    gui.entNPTNetworkHostname.set_text(host)
+    with patch.object(newprinter.probe_printer, "PrinterFinder") as finder:
+        gui.btnNetworkFind.clicked()
+        finder.return_value.find.assert_called_once_with(host, ANY)
+
+
+@pytest.mark.parametrize("text", ["ipp://[2001:db8::42]/ipp/print", "printer.local:9100"])
+def test_find_network_printer_redirects_immediately(network_find_gui, text):
+    gui = network_find_gui
+    gui.entNPTNetworkHostname.set_text(text)
+    model = gui.tvNPDevices.get_model()
+    assert gui.tvNPDevices.get_cursor()[0] == model.get_path(gui.devices_uri_iter)
+    assert gui.entNPTDevice.get_text() == text
 
 
 @pytest.mark.parametrize("host, raw_host, uri_host", [

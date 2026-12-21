@@ -5063,20 +5063,23 @@ class NewPrinterGUI(GtkGUI):
         self.entNPTLpdQueue.set_completion (completion)
 
     ### Find Network Printer
+    def _switch_to_uri_entry(self, entry, text):
+        entry.set_text ('')
+        debugprint ("URI detected (%s) -> Enter URI" % text)
+        self.entNPTDevice.set_text (text)
+        model = self.tvNPDevices.get_model ()
+        path = model.get_path (self.devices_uri_iter)
+        self.tvNPDevices.set_cursor (path=path,
+                                     start_editing=False)
+        self.entNPTDevice.select_region (0, 0)
+        self.entNPTDevice.set_position (-1)
+
     def on_entNPTNetworkHostname_changed(self, ent):
         text = ent.get_text ()
         # A partially typed IPv6 address can start with a hex group and a colon.
         ipv6_prefix = re.match(r"^\[?[0-9a-fA-F]{0,4}:", text)
         if ":" in text and (not ipv6_prefix or "://" in text):
-            ent.set_text ('')
-            debugprint ("URI detected (%s) -> Enter URI" % text)
-            self.entNPTDevice.set_text (text)
-            model = self.tvNPDevices.get_model ()
-            path = model.get_path (self.devices_uri_iter)
-            self.tvNPDevices.set_cursor (path=path,
-                                         start_editing=False)
-            self.entNPTDevice.select_region (0, 0)
-            self.entNPTDevice.set_position (-1)
+            self._switch_to_uri_entry(ent, text)
             return
 
         allowed_chars = string.ascii_letters+string.digits+'_-.:%[]'
@@ -5088,6 +5091,13 @@ class NewPrinterGUI(GtkGUI):
 
     def on_btnNetworkFind_clicked(self, button):
         host = self.entNPTNetworkHostname.get_text ()
+        # A host:port such as cafe:9100 can look like IPv6 while typing.
+        if ":" in host:
+            try:
+                ipaddress.IPv6Address(probe_printer._unbracket_host(host))
+            except ValueError:
+                self._switch_to_uri_entry(self.entNPTNetworkHostname, host)
+                return
 
         def found_callback (new_device):
             if self.printer_finder is None:
