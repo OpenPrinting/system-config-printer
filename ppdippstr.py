@@ -109,8 +109,8 @@ def init ():
             "Fast Draft": _("Fast Draft"),
             
             "Installed Cartridges": _("Installed Cartridges"),
-            "Black Only": _("Fast Only"),
-            "TriColor Only": _("Fast Only"),
+            "Black Only": _("Black Only"),
+            "TriColor Only": _("TriColor Only"),
             "Photo Only": _("Photo Only"),
             "Black and TriColor": _("Black and TriColor"),
             "Photo and TriColor": _("Photo and TriColor"),
