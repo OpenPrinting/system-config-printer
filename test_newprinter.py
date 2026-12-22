@@ -1920,17 +1920,45 @@ def test_ppdsloader_separates_normal_and_driverless_ppds():
     assert driverless["driverless:ipps://Xerox%20B235._ipps._tcp.local/"] == cups_result["driverless:ipps://Xerox%20B235._ipps._tcp.local/"]
 
 
-def test_scp_dbus_service_no_exclude_schemes():
-    """1b. Verify scp-dbus-service FetchedPPDs calls getPPDs2 without exclude_schemes."""
+@pytest.fixture
+def scp_dbus_service():
     import importlib.util
     spec = importlib.util.spec_from_file_location("scp_dbus_service", "scp-dbus-service.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    return mod
+
+
+def test_scp_dbus_service_no_exclude_schemes(scp_dbus_service):
+    """1b. Verify scp-dbus-service FetchedPPDs calls getPPDs2 without exclude_schemes."""
     mock_conn = MagicMock()
-    f = mod.FetchedPPDs(mock_conn, "en")
+    f = scp_dbus_service.FetchedPPDs(mock_conn, "en")
     f.run()
     mock_conn.getPPDs2.assert_called_once()
     assert mock_conn.getPPDs2.call_args[1].get("exclude_schemes") is None
+
+
+@pytest.mark.parametrize("uris", [
+    ["socket://192.0.2.25:9100"],
+    ["dnssd://Audit%20Office._ipp._tcp.local/?uuid=12345678-1234-1234-1234-123456789abc"],
+    ["ipp://192.0.2.25/ipp/print"],
+    ["socket://192.0.2.25:9100", "socket://192.0.2.25/"],
+    ["socket://192.0.2.25/", "socket://192.0.2.25:9100"],
+])
+def test_group_physical_devices_preserves_original_uri(scp_dbus_service, monkeypatch, uris):
+    service = scp_dbus_service
+    service.g_killtimer = MagicMock()
+    monkeypatch.setattr(service.dnssdresolve.DNSSDHostNamesResolver, "resolve",
+                        lambda self, reply_handler: reply_handler())
+    devices = {uri: {"device-class": "network", "device-id": "MFG:Example;MDL:Office;"}
+               for uri in uris}
+    reply = MagicMock()
+    error = MagicMock()
+    service.GroupPhysicalDevicesRequest(devices, reply, error)
+    error.assert_not_called()
+    # Equivalent URIs collapse to the first device. Its key must still work
+    # in the caller's device map.
+    reply.assert_called_once_with([[uris[0]]])
 
 
 def test_broken_driverless_printer_no_catalog_entry():
