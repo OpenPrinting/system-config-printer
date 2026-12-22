@@ -260,12 +260,14 @@ class GroupPhysicalDevicesRequest:
         debugprint ("-%s" % self)
 
     def _group (self, resolved_devices=None):
-        # We can ignore resolved_devices because the actual objects
-        # (in self.devices) have been modified.
+        # Resolution updates the device objects in self.deviceobjs in place.
         try:
             cache = dnssdresolve.LegacyUSBDeviceCache ()
             devices = dnssdresolve.suppress_legacy_usb_devices (
                 self.deviceobjs.values (), cache)
+            # PhysicalDevice normalizes URIs in place. Clients use the
+            # returned URIs as keys in their original device dictionaries.
+            original_uris = {device: uri for uri, device in self.deviceobjs.items ()}
             self.physdevs = []
             for deviceobj in devices:
                 newphysicaldevice = PhysicalDevice.PhysicalDevice (deviceobj)
@@ -278,7 +280,8 @@ class GroupPhysicalDevicesRequest:
 
             uris_by_phys = []
             for physdev in self.physdevs:
-                uris_by_phys.append ([x.uri for x in physdev.get_devices ()])
+                uris_by_phys.append ([original_uris[device]
+                                      for device in physdev.get_devices ()])
 
             g_killtimer.remove_hold ()
             self.reply_handler (uris_by_phys)
