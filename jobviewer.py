@@ -368,6 +368,27 @@ class CancelJobsOperation(GObject.GObject):
                                   reply_handler=self.cancelJob_finish,
                                   error_handler=self.cancelJob_error)
 
+def format_job_pages (job):
+    """Show completed and total printed sides, even if only one is known."""
+    done = job.get ('job-impressions-completed')
+    total = job.get ('job-impressions')
+    copies = job.get ('copies', 1)
+    if not isinstance (done, int) or done < 0:
+        done = None
+    # IPP job-impressions excludes the copies requested by the client.
+    if (isinstance (total, int) and total > 0 and
+        isinstance (copies, int) and copies > 0):
+        total *= copies
+    else:
+        total = None
+    if done is not None and total is not None and done > total:
+        # A client-supplied estimate can be lower than the actual count.
+        total = None
+    if done is None and total is None:
+        return "—"
+    return "%s / %s" % (done if done is not None else "—", total or "—")
+
+
 class JobViewer (GtkGUI):
     required_job_attributes = set(['job-k-octets',
                                    'job-name',
@@ -510,6 +531,7 @@ class JobViewer (GtkGUI):
                  (True, False, _("User"), self._set_job_user_text),
                  (False, True, _("Document"), self._set_job_document_text),
                  (False, True, _("Printer"), self._set_job_printer_text),
+                 (False, False, _("Pages"), self._set_job_pages_text),
                  (False, False, _("Size"), self._set_job_size_text)]:
             if applet and skip:
                 # Skip the user column when running as applet.
@@ -2343,6 +2365,10 @@ class JobViewer (GtkGUI):
         else:
             reason = ''
         cell.set_property("text", self.jobs[jobid]['job-printer-name']+reason)
+
+    def _set_job_pages_text (self, column, cell, model, iter, *data):
+        jobid = model.get_value (iter, 0)
+        cell.set_property ("text", format_job_pages (self.jobs.get (jobid, {})))
 
     def _set_job_size_text (self, column, cell, model, iter, *data):
         jobid = model.get_value (iter, 0)

@@ -35,6 +35,8 @@ from statereason import StateReason
 
 CONNECTING_TIMEOUT = 60 # seconds
 MIN_REFRESH_INTERVAL = 1 # seconds
+JOB_PROGRESS_ATTRIBUTES = ['job-impressions', 'job-impressions-completed',
+                           'copies']
 
 def state_reason_is_harmless (reason):
     if (reason.startswith ("moving-to-paused") or
@@ -382,6 +384,7 @@ class Monitor(GObject.GObject):
 
         cups.setUser (user)
         jobs = self.jobs.copy ()
+        progress_updated = set()
         for event in notifications['events']:
             seq = event['notify-sequence-number']
             self.sub_seq = seq
@@ -447,6 +450,7 @@ class Monitor(GObject.GObject):
                         continue
 
                     jobs[jobid] = attrs
+                    progress_updated.add (jobid)
                 except KeyError:
                     jobs[jobid] = {'job-k-octets': 0}
                 except cups.IPPError as e:
@@ -482,6 +486,19 @@ class Monitor(GObject.GObject):
                 job[attribute] = event[attribute]
             if 'notify-printer-uri' in event:
                 job['job-printer-uri'] = event['notify-printer-uri']
+
+            # CUPS 2.x can put the sheet count in a progress event's
+            # job-impressions-completed. Read the job once per batch so
+            # duplex jobs count both printed sides.
+            if (jobid not in progress_updated and
+                nse in ('job-progress', 'job-state-changed', 'job-completed')):
+                progress_updated.add (jobid)
+                try:
+                    job.update (c.getJobAttributes (
+                        jobid, requested_attributes=JOB_PROGRESS_ATTRIBUTES))
+                except cups.IPPError:
+                    # The job may have been purged since the notification.
+                    pass
 
             self.emit ('job-event', jobid, nse, event, job.copy ())
 
@@ -647,7 +664,7 @@ class Monitor(GObject.GObject):
              "job-originating-user-name",
              "job-k-octets",
              "job-name",
-             "time-at-creation"]
+             "time-at-creation"] + JOB_PROGRESS_ATTRIBUTES
         try:
             fetched = c.getJobs (which_jobs=self.which_jobs,
                                  my_jobs=self.my_jobs,
