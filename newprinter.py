@@ -719,7 +719,6 @@ class NewPrinterGUI(GtkGUI):
         self.models_filter = self.models_liststore.filter_new()
         self.models_filter.set_visible_func(self.models_visible_func)
         self.tvNPModels.set_model(self.models_filter)
-        self.entryNPModelsSearch.connect("changed", self.on_entryNPModelsSearch_changed)
 
         # Since some dialogs are reused we can't let the delete-event's
         # default handler destroy them
@@ -5562,6 +5561,14 @@ class NewPrinterGUI(GtkGUI):
         """Handle search text changes."""
         if self.models_filter:
             self.models_filter.refilter()
+            # Filtering out the selected model can drop the selection
+            # without a cursor-changed signal.
+            if not self.tvNPModels.get_selection().count_selected_rows():
+                self.recommended_model_selected = False
+                self.NPModel = None
+                self.NPDrivers = []
+                self.tvNPDrivers.get_model().clear()
+                self.setNPButtons()
 
     def fillModelList(self):
         self.recommended_model_selected = False
