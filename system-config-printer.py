@@ -948,14 +948,6 @@ class GUI(GtkGUI):
 
             printers_set = printers_subset
 
-        if not self.view_discovered_printers.get_active ():
-            printers_subset = {}
-            for name, printer in printers_set.items ():
-                if not printer.discovered:
-                    printers_subset[name] = printer
-
-            printers_set = printers_subset
-
         for name, printer in list(printers_set.items()):
             if printer.remote:
                 if printer.is_class: remote_classes.append(name)
@@ -998,6 +990,7 @@ class GUI(GtkGUI):
                              (_("Network printer"),
                               'i-network-printer'),
                          }
+        show_discovered = self.view_discovered_printers.get_active ()
         theme = Gtk.IconTheme.get_default ()
         for printers in (local_printers,
                          local_classes,
@@ -1033,6 +1026,10 @@ class GUI(GtkGUI):
                         type = 'network-printer'
                     elif parsed.scheme == 'implicitclass': # cups-browsed-discovered
                         type = 'discovered-printer'
+
+                if not show_discovered and type in ('discovered-printer',
+                                                    'discovered-class'):
+                    continue
 
                 (tip, icon) = PRINTER_TYPE[type]
                 (result, w, h) = Gtk.icon_size_lookup (Gtk.IconSize.DIALOG)
