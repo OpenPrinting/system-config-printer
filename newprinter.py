@@ -5561,14 +5561,6 @@ class NewPrinterGUI(GtkGUI):
         """Handle search text changes."""
         if self.models_filter:
             self.models_filter.refilter()
-            # Filtering out the selected model can drop the selection
-            # without a cursor-changed signal.
-            if not self.tvNPModels.get_selection().count_selected_rows():
-                self.recommended_model_selected = False
-                self.NPModel = None
-                self.NPDrivers = []
-                self.tvNPDrivers.get_model().clear()
-                self.setNPButtons()
 
     def fillModelList(self):
         self.recommended_model_selected = False
@@ -5735,11 +5727,14 @@ class NewPrinterGUI(GtkGUI):
         tooltip.set_markup(markup)
         return True
 
-    def on_tvNPModels_cursor_changed(self, widget):
-        path, column = widget.get_cursor()
-        if path is not None:
-            model = widget.get_model ()
-            iter = model.get_iter (path)
+    def on_tvNPModels_selection_changed(self, selection):
+        model, iter = selection.get_selected()
+        if iter is None:
+            self.recommended_model_selected = False
+            self.NPModel = None
+            self.NPDrivers = []
+            self.tvNPDrivers.get_model().clear()
+        else:
             pmodel = model.get(iter, 1)[0]
 
             # Find out if this is the auto-detected make and model
@@ -5748,9 +5743,8 @@ class NewPrinterGUI(GtkGUI):
                                  self.auto_model.lower () == pmodel.lower ())
             self.recommended_model_selected = recommended_model
             self.fillDriverList(self.NPMake, pmodel)
-            self.on_tvNPDrivers_cursor_changed(self.tvNPDrivers)
 
-    def on_tvNPDrivers_cursor_changed(self, widget):
+    def on_tvNPDrivers_selection_changed(self, selection):
         self.setNPButtons()
 
     def on_tvNPDownloadableDrivers_cursor_changed(self, widget):
