@@ -88,9 +88,10 @@ class PPDCache:
         f.seek (0)
         with NamedTemporaryFile () as tmpf:
             copyfileobj (f, tmpf)
+            tmpf.flush ()
 
             try:
-                ppd = cups.PPD (tmpf.file)
+                ppd = cups.PPD (tmpf.name)
                 self._schedule_callback (callback, name, ppd, None)
             except Exception as e:
                 self._schedule_callback (callback, name, None, e)
