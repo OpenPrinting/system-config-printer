@@ -971,7 +971,7 @@ class PPDs:
                 found = False
                 while ignore_digits < digits:
                     div = pow (10, ignore_digits)
-                    modelid = modelpattern % ((modelnumber / div) * div)
+                    modelid = modelpattern % ((modelnumber // div) * div)
                     _debugprint ("Ignoring %d of %d digits, trying %s" %
                                  (ignore_digits, digits, modelid))
 
