@@ -52,7 +52,7 @@ class CheckSELinux(Question):
         contexts = {}
         new_environ = os.environ.copy()
         new_environ['LC_ALL'] = "C"
-        restorecon_args = [RESTORECON, "-nvR"].extend(paths)
+        restorecon_args = [RESTORECON, "-nvR"] + paths
         try:
             # Run restorecon -nvR
             self.op = TimedSubprocess (parent=parent,
