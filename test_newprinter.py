@@ -852,6 +852,46 @@ def test_working_driverless_cached():
     np.cups.getServerPPD.assert_not_called()
     assert getattr(np, '_cached_driverless_ppd', None) is None
 
+def test_model_search_removes_driver_of_hidden_model(monkeypatch):
+    monkeypatch.setenv("SYSTEM_CONFIG_PRINTER_UI", "ui")
+    np = newprinter.NewPrinterGUI()
+    try:
+        np.device = cupshelpers.Device("socket://printer:9100")
+        np.NPMake = np.auto_make = "HP"
+        np.auto_model = "LaserJet 1020"
+        np.auto_driver = None
+        np.recommended_make_selected = True
+        np.id_matched_ppdnames = []
+        np.ppds = cupshelpers.ppds.PPDs({
+            "hp-%s.ppd" % model: {
+                "ppd-make": "HP",
+                "ppd-make-and-model": "HP LaserJet " + model,
+                "ppd-natural-language": "en",
+            } for model in ("1020", "2055")
+        })
+        np.ntbkNewPrinter.set_current_page(np.PAGE_CHOOSE_DRIVER_FROM_DB)
+        np.fillModelList()
+
+        np.entryNPModelsSearch.set_text("102")
+        assert np.NPDrivers == ["hp-1020.ppd"]
+        assert np.btnNPForward.get_sensitive()
+
+        np.entryNPModelsSearch.set_text("2055")
+        assert not np.tvNPModels.get_selection().count_selected_rows()
+        assert len(np.tvNPDrivers.get_model()) == 0
+        assert not np.btnNPForward.get_sensitive()
+
+        np.tvNPModels.set_cursor(Gtk.TreePath.new_first())
+        assert np.NPDrivers == ["hp-2055.ppd"]
+        assert np.btnNPForward.get_sensitive()
+
+        np.entryNPModelsSearch.set_text("no match")
+        assert len(np.tvNPDrivers.get_model()) == 0
+        assert not np.btnNPForward.get_sensitive()
+    finally:
+        np.do_destroy()
+
+
 def test_fillDriverList_excludes_broken_driverless_ppds(monkeypatch):
     """Verify fillDriverList excludes driverless PPDs when _driverless_failed is True."""
     np = get_dummy_gui()

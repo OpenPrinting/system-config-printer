@@ -2017,9 +2017,10 @@ ipp://printer.mydomain/ipp</property>
                               <object class="GtkTreeView" id="tvNPModels">
                                 <property name="visible">True</property>
                                 <property name="can_focus">True</property>
-                                <signal name="cursor-changed" handler="on_tvNPModels_cursor_changed" swapped="no"/>
                                 <child internal-child="selection">
-                                  <object class="GtkTreeSelection" id="treeview-selection4"/>
+                                  <object class="GtkTreeSelection" id="treeview-selection4">
+                                    <signal name="changed" handler="on_tvNPModels_selection_changed" swapped="no"/>
+                                  </object>
                                 </child>
                               </object>
                             </child>
@@ -2053,9 +2054,10 @@ ipp://printer.mydomain/ipp</property>
                               <object class="GtkTreeView" id="tvNPDrivers">
                                 <property name="visible">True</property>
                                 <property name="can_focus">True</property>
-                                <signal name="cursor-changed" handler="on_tvNPDrivers_cursor_changed" swapped="no"/>
                                 <child internal-child="selection">
-                                  <object class="GtkTreeSelection" id="treeview-selection5"/>
+                                  <object class="GtkTreeSelection" id="treeview-selection5">
+                                    <signal name="changed" handler="on_tvNPDrivers_selection_changed" swapped="no"/>
+                                  </object>
                                 </child>
                               </object>
                             </child>
