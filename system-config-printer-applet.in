@@ -1,3 +1,23 @@
 #!/bin/sh
+
+# shellcheck disable=SC2034
+# @datarootdir@ will be changed to ${prefix}/data
 prefix=@prefix@
+
+# Filter --force out of the arguments, preserving the rest verbatim.
+force=no
+for arg in "$@"; do
+    case "$arg" in
+        --force) force=yes ;;
+        *) set -- "$@" "$arg" ;;
+    esac
+    shift
+done
+
+if [ "$force" = "no" ] && command -v kde-print-queue >/dev/null 2>&1; then
+    echo "system-config-printer-applet: kde-print-queue found — plasma-print-manager is likely installed." >&2
+    echo "The tray applet would duplicate its functionality. Use --force to override." >&2
+    exit 0
+fi
+
 exec @datarootdir@/@PACKAGE@/applet.py "$@"
