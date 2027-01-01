@@ -21,7 +21,6 @@
 
 import os
 import dbus
-import dbus.glib
 from gi.repository import GLib
 from debug import *
 

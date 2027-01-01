@@ -578,7 +578,7 @@ if __name__ == '__main__':
         pass
 
     ppdippstr.init ()
-    from dbus.glib import DBusGMainLoop
+    from dbus.mainloop.glib import DBusGMainLoop
     DBusGMainLoop (set_as_default=True)
 
     client_demo = False

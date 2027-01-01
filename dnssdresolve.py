@@ -242,7 +242,7 @@ if __name__ == '__main__':
 
     devices = {"dnssd://dlk-08E206-P1._printer._tcp.local/": Device(),
                "dnssd://foo._printer._tcp.local/": Device()}
-    from dbus.glib import DBusGMainLoop
+    from dbus.mainloop.glib import DBusGMainLoop
     DBusGMainLoop (set_as_default=True)
 
     class Test:

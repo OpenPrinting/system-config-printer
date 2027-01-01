@@ -22,7 +22,6 @@
 
 import cups
 import dbus
-import dbus.glib
 from gi.repository import GLib
 import os
 from gi.repository import Gdk

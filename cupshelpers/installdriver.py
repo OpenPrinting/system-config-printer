@@ -20,7 +20,6 @@
 ## Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 import dbus
-import dbus.glib
 import dbus.service
 from . import _debugprint, set_debugprint_fn
 
