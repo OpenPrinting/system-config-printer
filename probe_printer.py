@@ -90,11 +90,23 @@ def wordsep (line):
 ### should be ['network', 'foo bar', ' ofoo', '"', '2 3']
 ##print wordsep ('network "foo bar" \ ofoo "\\"" 2" "3')
 
+def _unbracket_host(host):
+    if host.startswith("[") and host.endswith("]"):
+        return host[1:-1]
+    return host
+
+
+def _uri_host(host):
+    if host.count(":") > 1:
+        # Escape the IPv6 scope delimiter only in URIs, not in socket lookups.
+        return "[%s]" % host.replace("%", "%25", 1)
+    return host
+
+
 def open_socket(hostname, port):
-    try:
-        host, port = hostname.split(":", 1)
-    except ValueError:
-        host = hostname
+    host = _unbracket_host(hostname)
+    if host.count(":") == 1:
+        host, port = host.split(":", 1)
 
     s = None
     try:
@@ -229,7 +241,7 @@ class PrinterFinder:
         self.quit = False
 
     def find (self, hostname, callback_fn):
-        self.hostname = hostname
+        self.hostname = _unbracket_host(hostname)
         self.callback_fn = callback_fn
         self.op = TimedOperation (self._do_find, callback=lambda x, y: None)
 
@@ -342,7 +354,7 @@ class PrinterFinder:
                 break
 
             if found:
-                uri = "lpd://%s/%s" % (self.hostname, name)
+                uri = "lpd://%s/%s" % (_uri_host(self.hostname), name)
                 self._new_device(uri, self.hostname)
 
             if not found and name.startswith ("pr"):
@@ -443,7 +455,7 @@ class PrinterFinder:
         else:
             # port is open so assume its a JetDirect device
             debugprint ("jetdirect %s:%d OPEN" % sock_address)
-            uri = "socket://%s:%d" % sock_address
+            uri = "socket://%s:%d" % (_uri_host(self.hostname), port)
             info = "JetDirect (%s)" % self.hostname
             self._new_device(uri, info)
             s.close ()
@@ -479,7 +491,7 @@ class PrinterFinder:
         except cups.IPPError:
             debugprint ("%s is probably not a cups server but IPP printer" %
                         self.hostname)
-            uri = "ipp://%s:631/ipp" % (self.hostname)
+            uri = "ipp://%s:631/ipp" % _uri_host(self.hostname)
             info = "IPP (%s)" % self.hostname
             self._new_device(uri, info)
             debugprint ("ipp: done")
