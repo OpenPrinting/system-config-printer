@@ -15,11 +15,10 @@ def test_dns_sd_usb_ser_populates_sn():
     resolver = dnssdresolve.DNSSDHostNamesResolver.__new__(dnssdresolve.DNSSDHostNamesResolver)
     device = DummyDevice()
     resolver._devices = {'dnssd://printer': device}
-    resolver._device_uri_by_name = {('printer', '_ipp._tcp', 'local'): 'dnssd://printer'}
     resolver._unresolved = 1
     resolver._reply_handler = lambda devices: None
 
-    resolver._reply('iface', 'proto', 'printer', '_ipp._tcp', 'local',
+    resolver._reply('dnssd://printer', 'iface', 'proto', 'printer', '_ipp._tcp', 'local',
                     'printer.local', 0, '192.0.2.1', 631,
                     ['usb_SER=34004H030206H', 'pdl=application/pdf'], 0)
 
@@ -91,12 +90,10 @@ def test_ipp_over_usb_usb_ser_populates_sn():
     resolver = dnssdresolve.DNSSDHostNamesResolver.__new__(dnssdresolve.DNSSDHostNamesResolver)
     device = DummyDevice()
     resolver._devices = {uri: device}
-    service = dnssdresolve._service_tuple_from_uri(uri)
-    resolver._device_uri_by_name = {service: uri}
     resolver._unresolved = 1
     resolver._reply_handler = lambda devices: None
 
-    resolver._reply('iface', 'proto', 'Xerox(R) B235 MFP (USB)', '_ipp._tcp', 'local',
+    resolver._reply(uri, 'iface', 'proto', 'Xerox(R) B235 MFP (USB)', '_ipp._tcp', 'local',
                     'printer.local', 0, '192.0.2.1', 631,
                     ['usb_SER=34004H030206H', 'pdl=application/pdf'], 0)
 
@@ -202,14 +199,42 @@ def test_dns_sd_resolver_reply_loopback_interface(monkeypatch):
     resolver = dnssdresolve.DNSSDHostNamesResolver.__new__(dnssdresolve.DNSSDHostNamesResolver)
     device = DummyIPPUSBDevice(uri, 'network', '')
     resolver._devices = {uri: device}
-    service = dnssdresolve._service_tuple_from_uri(uri)
-    resolver._device_uri_by_name = {service: uri}
     resolver._unresolved = 1
     resolver._reply_handler = lambda devices: None
 
-    resolver._reply(1, 0, 'Xerox(R) B235 MFP (USB)', '_ipp._tcp', 'local',
+    resolver._reply(uri, 1, 0, 'Xerox(R) B235 MFP (USB)', '_ipp._tcp', 'local',
                     'host.local', 0, '10.255.255.254', 60000,
                     ['usb_SER=34004H030206H'], 0)
 
     assert getattr(device, 'is_ipp_over_usb', False) is True
     assert dnssdresolve.is_ipp_over_usb_device(device) is True
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_resolve_service_uri_aliases(monkeypatch, reverse):
+    pending = []
+
+    class Server:
+        def ResolveService(self, *args, **kwargs):
+            pending.append(kwargs)
+
+    server = Server()
+    bus = type("Bus", (), {"get_object": lambda *args: server})()
+    monkeypatch.setattr(dbus, "SystemBus", lambda: bus)
+    monkeypatch.setattr(dbus, "Interface", lambda *args: server)
+    uris = ['dnssd://Example._ipp._tcp.local/?uuid=example',
+            'ipp://Example._ipp._tcp.local/']
+    devices = {uri: DummyDevice() for uri in uris}
+    completed = []
+    resolver = dnssdresolve.DNSSDHostNamesResolver(devices)
+    resolver.resolve(completed.append)
+    for callback in pending[::(-1 if reverse else 1)]:
+        callback['reply_handler'](
+            -1, -1, 'Example', '_ipp._tcp', 'local', 'printer.local',
+            0, '192.0.2.10', 631, ['usb_SER=example'], 0)
+
+    assert completed == [devices]
+    for device in devices.values():
+        assert device.address == '192.0.2.10'
+        assert device.hostname == 'printer'
+        assert device.id_dict['SN'] == 'example'

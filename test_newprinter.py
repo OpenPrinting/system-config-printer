@@ -51,6 +51,24 @@ def test_configured_uri_exact_match():
     filtered = newprinter._filter_configured_devices([dev], printers)
     assert len(filtered) == 0
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_configured_dnssd_queue_hides_resolved_aliases(reverse):
+    uri = "dnssd://Office._ipp._tcp.local/?uuid=12345678-1234-1234-1234-123456789abc"
+    printers = {"Office": MockPrinter(uri)}
+    aliases = [cupshelpers.Device(u, **{"device-class": "network"})
+               for u in (uri, "ipp://Office._ipp._tcp.local/")]
+    if reverse:
+        aliases.reverse()
+    other = cupshelpers.Device("ipp://Lab._ipp._tcp.local/",
+                               **{"device-class": "network"})
+    devices = aliases + [other]
+    for device in devices:
+        device.hostname = "print-server"
+        device.address = "192.0.2.10"
+
+    assert newprinter._filter_configured_devices(devices, printers) == [other]
+
+
 def test_configured_uri_no_match():
     dev = MockDevice("ipp://other-printer/ipp/print")
     printers = {"Printer1": MockPrinter("ipp://printer/ipp/print")}
@@ -5765,11 +5783,9 @@ def test_async_discovery_groups_legacy_usb_when_ipp_usb_has_usb_ser():
     # Simulate DNS-SD resolver reply setting usb_SER
     resolver = dnssdresolve.DNSSDHostNamesResolver.__new__(dnssdresolve.DNSSDHostNamesResolver)
     resolver._devices = {ipp_dev.uri: ipp_dev}
-    service = dnssdresolve._service_tuple_from_uri(ipp_dev.uri)
-    resolver._device_uri_by_name = {service: ipp_dev.uri}
     resolver._unresolved = 1
     resolver._reply_handler = lambda devices: None
-    resolver._reply('iface', 'proto', 'Xerox(R) B235 MFP (USB)', '_ipp._tcp', 'local',
+    resolver._reply(ipp_dev.uri, 'iface', 'proto', 'Xerox(R) B235 MFP (USB)', '_ipp._tcp', 'local',
                     'ayushcod3r.local', 0, '127.0.0.1', 60000,
                     ['usb_SER=34004H030206H', 'usb_HWID=0924&9d3b'], 0)
 
@@ -5832,11 +5848,9 @@ def test_async_discovery_groups_legacy_usb_wsl_loopback(monkeypatch):
 
     resolver = dnssdresolve.DNSSDHostNamesResolver.__new__(dnssdresolve.DNSSDHostNamesResolver)
     resolver._devices = {ipp_dev.uri: ipp_dev}
-    service = dnssdresolve._service_tuple_from_uri(ipp_dev.uri)
-    resolver._device_uri_by_name = {service: ipp_dev.uri}
     resolver._unresolved = 1
     resolver._reply_handler = lambda devices: None
-    resolver._reply(1, 0, 'Xerox(R) B235 MFP (USB)', '_ipp._tcp', 'local',
+    resolver._reply(ipp_dev.uri, 1, 0, 'Xerox(R) B235 MFP (USB)', '_ipp._tcp', 'local',
                     'host.local', 0, '10.255.255.254', 60000,
                     ['usb_SER=34004H030206H'], 0)
 

@@ -18,6 +18,8 @@
 ## along with this program; if not, write to the Free Software
 ## Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
+from functools import partial
+
 import dbus, re, socket
 import urllib.parse
 from debug import *
@@ -157,7 +159,6 @@ class DNSSDHostNamesResolver:
     def __init__ (self, devices):
         self._devices = devices
         self._unresolved = len (devices)
-        self._device_uri_by_name = {}
         debugprint ("+%s" % self)
 
     def __del__ (self):
@@ -186,14 +187,12 @@ class DNSSDHostNamesResolver:
                 obj = bus.get_object ("org.freedesktop.Avahi", "/")
                 server = dbus.Interface (obj,
                                          "org.freedesktop.Avahi.Server")
-                self._device_uri_by_name[(name, stype, domain)] = uri
                 debugprint ("Resolving address for %s" % uri)
                 server.ResolveService (-1, -1,
                                         name, stype, domain,
                                         -1, 0,
-                                        reply_handler=self._reply,
-                                        error_handler=lambda e:
-                                            self._error (uri, e))
+                                        reply_handler=partial(self._reply, uri),
+                                        error_handler=partial(self._error, uri))
             except dbus.DBusException as e:
                 debugprint ("Failed to resolve address: %s" % repr (e))
                 self._resolved ()
@@ -206,9 +205,8 @@ class DNSSDHostNamesResolver:
             del self._devices
             del self._reply_handler
 
-    def _reply (self, interface, protocol, name, stype, domain,
+    def _reply (self, uri, interface, protocol, name, stype, domain,
                 host, aprotocol, address, port, txt, flags):
-        uri = self._device_uri_by_name[(name, stype, domain)]
         device = self._devices[uri]
         device.address = address
         hostname = host

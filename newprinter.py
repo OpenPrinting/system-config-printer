@@ -303,6 +303,9 @@ def _filter_configured_devices(discovered_devices, configured_printers):
         if not uri:
             continue
         configured_uris.add(_normalize_uri(uri))
+        # PhysicalDevice converts discovered DNS-SD URIs to protocol URIs.
+        if uri.startswith(('dnssd:', 'mdns:')):
+            configured_uris.add(_normalize_uri(_canonical_dnssd_uri(uri)))
         c_dev = _device_from_object(p, is_printer=True)
         if c_dev is not None:
             try:
