@@ -4265,12 +4265,13 @@ class NewPrinterGUI(GtkGUI):
                 ctx = pysmb.smbc.Context (debug=debug, auth_fn=do_auth)
                 try:
                     ctx.optionUseKerberos = True
+                    ctx.optionFallbackAfterKerberos = True
                 except AttributeError:
                     # requires pysmbc >= 1.0.12
                     pass
 
                 f = ctx.open ("smb://%s/%s" % (host, share),
-                              os.O_RDWR, 0o777)
+                              os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o777)
                 accessible = True
             else:
                 # May need to prompt.
@@ -4283,7 +4284,7 @@ class NewPrinterGUI(GtkGUI):
                 while smbc_auth.perform_authentication () > 0:
                     try:
                         f = ctx.open ("smb://%s/%s" % (host, share),
-                                      os.O_RDWR, 0o777)
+                                      os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o777)
                         accessible = True
                     except Exception as e:
                         smbc_auth.failed (e)
