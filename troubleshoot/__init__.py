@@ -65,35 +65,38 @@ class Troubleshooter:
         vbox = Gtk.VBox ()
         main.add (vbox)
         ntbk = Gtk.Notebook ()
-        ntbk.set_border_width (6)
+        ntbk.set_border_width (8)
         vbox.pack_start (ntbk, True, True, 0)
         vbox.pack_start (Gtk.HSeparator (), False, False, 0)
         box = Gtk.HButtonBox ()
-        box.set_border_width (6)
-        box.set_spacing (3)
+        box.set_border_width (8)
+        box.set_spacing (6)
         box.set_layout (Gtk.ButtonBoxStyle.END)
 
-        back = Gtk.Button.new_from_stock (Gtk.STOCK_GO_BACK)
+        back = Gtk.Button.new_with_mnemonic (_("_Back"))
         back.connect ('clicked', self._on_back_clicked)
         back.set_sensitive (False)
         self.back = back
 
-        close = Gtk.Button.new_from_stock (Gtk.STOCK_CLOSE)
+        close = Gtk.Button.new_with_mnemonic (_("_Close"))
         close.connect ('clicked', self.quit)
+        close.get_style_context ().add_class ("suggested-action")
         self.close = close
 
-        cancel = Gtk.Button.new_from_stock (Gtk.STOCK_CANCEL)
+        cancel = Gtk.Button.new_with_mnemonic (_("_Cancel"))
         cancel.connect ('clicked', self.quit)
         self.cancel = cancel
 
-        forward = Gtk.Button.new_from_stock (Gtk.STOCK_GO_FORWARD)
+        forward = Gtk.Button.new_with_mnemonic (_("_Forward"))
         forward.connect ('clicked', self._on_forward_clicked)
+        forward.get_style_context ().add_class ("suggested-action")
         self.forward = forward
 
-        box.pack_start (back, False, False, 0)
         box.pack_start (cancel, False, False, 0)
-        box.pack_start (close, False, False, 0)
+        box.set_child_secondary (cancel, True)
+        box.pack_start (back, False, False, 0)
         box.pack_start (forward, False, False, 0)
+        box.pack_start (close, False, False, 0)
         vbox.pack_start (box, False, False, 0)
         forward.set_property('can-default', True)
         forward.set_property('has-default', True)
@@ -208,12 +211,13 @@ class Troubleshooter:
         if len (self.questions) == page + 1:
             # Out of questions.
             debugprint ("Out of questions")
-            self.forward.set_sensitive (False)
+            self.forward.hide ()
             self.close.show ()
             self.cancel.hide ()
         else:
             can = self._can_click_forward (self.questions[page])
             debugprint ("Page %d: can click forward? %s" % (page, can))
+            self.forward.show ()
             self.forward.set_sensitive (can)
             self.close.hide ()
             self.cancel.show ()

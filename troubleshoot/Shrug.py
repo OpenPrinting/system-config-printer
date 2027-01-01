@@ -49,7 +49,7 @@ class Shrug(Question):
         box.set_layout (Gtk.ButtonBoxStyle.END)
         page.pack_start (box, False, False, 0)
 
-        self.save = Gtk.Button.new_from_stock (Gtk.STOCK_SAVE)
+        self.save = Gtk.Button.new_with_mnemonic (_("_Save"))
         box.pack_start (self.save, False, False, 0)
 
         troubleshooter.new_page (page, self)
@@ -69,8 +69,11 @@ class Shrug(Question):
             parent = self.troubleshooter.get_window()
             dialog = Gtk.FileChooserDialog (transient_for=parent,
                                             action=Gtk.FileChooserAction.SAVE)
-            dialog.add_buttons (Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
-                                Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+            dialog.add_buttons (_("_Cancel"), Gtk.ResponseType.CANCEL,
+                                _("_Save"), Gtk.ResponseType.OK)
+            btn = dialog.get_widget_for_response (Gtk.ResponseType.OK)
+            if btn:
+                btn.get_style_context ().add_class ("suggested-action")
             dialog.set_do_overwrite_confirmation (True)
             dialog.set_current_name ("troubleshoot.txt")
             dialog.set_default_response (Gtk.ResponseType.OK)

@@ -23,7 +23,7 @@
               <object class="GtkBox" id="vbox76">
                 <property name="visible">True</property>
                 <property name="can_focus">False</property>
-                <property name="border_width">12</property>
+                <property name="border_width">8</property>
                 <property name="orientation">vertical</property>
                 <property name="spacing">12</property>
                 <child>
@@ -333,7 +333,7 @@
               <object class="GtkBox" id="vbox69">
                 <property name="visible">True</property>
                 <property name="can_focus">False</property>
-                <property name="border_width">12</property>
+                <property name="border_width">8</property>
                 <property name="orientation">vertical</property>
                 <property name="spacing">12</property>
                 <child>
@@ -798,7 +798,7 @@ ipp://printer.mydomain/ipp</property>
                               <object class="GtkBox" id="vbox18">
                                 <property name="visible">True</property>
                                 <property name="can_focus">False</property>
-                                <property name="border_width">6</property>
+                                <property name="border_width">8</property>
                                 <property name="orientation">vertical</property>
                                 <property name="spacing">6</property>
                                 <child>
@@ -1571,7 +1571,7 @@ ipp://printer.mydomain/ipp</property>
                 <property name="visible">True</property>
                 <property name="can_focus">False</property>
                 <property name="halign">start</property>
-                <property name="border_width">12</property>
+                <property name="border_width">8</property>
                 <property name="orientation">vertical</property>
                 <property name="spacing">12</property>
                 <child>
@@ -1965,7 +1965,7 @@ ipp://printer.mydomain/ipp</property>
               <object class="GtkBox" id="vbox71">
                 <property name="visible">True</property>
                 <property name="can_focus">False</property>
-                <property name="border_width">12</property>
+                <property name="border_width">8</property>
                 <property name="orientation">vertical</property>
                 <property name="spacing">12</property>
                 <child>
@@ -2125,7 +2125,7 @@ ipp://printer.mydomain/ipp</property>
               <object class="GtkBox" id="vbox72">
                 <property name="visible">True</property>
                 <property name="can_focus">False</property>
-                <property name="border_width">12</property>
+                <property name="border_width">8</property>
                 <property name="orientation">vertical</property>
                 <property name="spacing">12</property>
                 <child>
@@ -2287,7 +2287,7 @@ ipp://printer.mydomain/ipp</property>
               <object class="GtkBox" id="vbox73">
                 <property name="visible">True</property>
                 <property name="can_focus">False</property>
-                <property name="border_width">12</property>
+                <property name="border_width">8</property>
                 <property name="orientation">vertical</property>
                 <property name="spacing">12</property>
                 <child>
@@ -2421,7 +2421,7 @@ ipp://printer.mydomain/ipp</property>
                       <object class="GtkBox" id="vbox74">
                         <property name="visible">True</property>
                         <property name="can_focus">False</property>
-                        <property name="border_width">12</property>
+                        <property name="border_width">8</property>
                         <property name="orientation">vertical</property>
                         <property name="spacing">12</property>
                         <child>
@@ -2538,7 +2538,7 @@ ipp://printer.mydomain/ipp</property>
               <object class="GtkBox" id="vbox75">
                 <property name="visible">True</property>
                 <property name="can_focus">False</property>
-                <property name="border_width">12</property>
+                <property name="border_width">8</property>
                 <property name="orientation">vertical</property>
                 <property name="spacing">12</property>
                 <child>
@@ -2702,7 +2702,7 @@ ipp://printer.mydomain/ipp</property>
                               <object class="GtkBox" id="vbox67">
                                 <property name="visible">True</property>
                                 <property name="can_focus">False</property>
-                                <property name="border_width">6</property>
+                                <property name="border_width">8</property>
                                 <property name="orientation">vertical</property>
                                 <property name="spacing">12</property>
                                 <child>
@@ -3393,7 +3393,7 @@ ipp://printer.mydomain/ipp</property>
           <object class="GtkBox" id="hbox80">
             <property name="visible">True</property>
             <property name="can_focus">False</property>
-            <property name="border_width">12</property>
+            <property name="border_width">8</property>
             <child>
               <object class="GtkSpinner" id="spinner">
                 <property name="visible">True</property>
@@ -3412,24 +3412,8 @@ ipp://printer.mydomain/ipp</property>
               <object class="GtkButtonBox" id="hbuttonbox2">
                 <property name="visible">True</property>
                 <property name="can_focus">False</property>
-                <property name="spacing">3</property>
+                <property name="spacing">6</property>
                 <property name="layout_style">end</property>
-                <child>
-                  <object class="GtkButton" id="btnNPBack">
-                    <property name="label" translatable="yes">_Back</property>
-                    <property name="visible">True</property>
-                    <property name="can_focus">True</property>
-                    <property name="can_default">True</property>
-                    <property name="receives_default">False</property>
-                    <property name="use_underline">True</property>
-                    <signal name="clicked" handler="on_btnNPBack_clicked" swapped="no"/>
-                  </object>
-                  <packing>
-                    <property name="expand">False</property>
-                    <property name="fill">False</property>
-                    <property name="position">0</property>
-                  </packing>
-                </child>
                 <child>
                   <object class="GtkButton" id="btnNPCancel">
                     <property name="label" translatable="yes">_Cancel</property>
@@ -3443,23 +3427,24 @@ ipp://printer.mydomain/ipp</property>
                   <packing>
                     <property name="expand">False</property>
                     <property name="fill">False</property>
-                    <property name="position">1</property>
+                    <property name="position">0</property>
+                    <property name="secondary">True</property>
                   </packing>
                 </child>
                 <child>
-                  <object class="GtkButton" id="btnNPApply">
-                    <property name="label" translatable="yes">_Apply</property>
+                  <object class="GtkButton" id="btnNPBack">
+                    <property name="label" translatable="yes">_Back</property>
                     <property name="visible">True</property>
                     <property name="can_focus">True</property>
                     <property name="can_default">True</property>
                     <property name="receives_default">False</property>
                     <property name="use_underline">True</property>
-                    <signal name="clicked" handler="on_btnNPApply_clicked" swapped="no"/>
+                    <signal name="clicked" handler="on_btnNPBack_clicked" swapped="no"/>
                   </object>
                   <packing>
                     <property name="expand">False</property>
                     <property name="fill">False</property>
-                    <property name="position">2</property>
+                    <property name="position">1</property>
                   </packing>
                 </child>
                 <child>
@@ -3471,6 +3456,28 @@ ipp://printer.mydomain/ipp</property>
                     <property name="receives_default">False</property>
                     <property name="use_underline">True</property>
                     <signal name="clicked" handler="on_btnNPForward_clicked" swapped="no"/>
+                    <style>
+                      <class name="suggested-action"/>
+                    </style>
+                  </object>
+                  <packing>
+                    <property name="expand">False</property>
+                    <property name="fill">False</property>
+                    <property name="position">2</property>
+                  </packing>
+                </child>
+                <child>
+                  <object class="GtkButton" id="btnNPApply">
+                    <property name="label" translatable="yes">_Apply</property>
+                    <property name="visible">True</property>
+                    <property name="can_focus">True</property>
+                    <property name="can_default">True</property>
+                    <property name="receives_default">False</property>
+                    <property name="use_underline">True</property>
+                    <signal name="clicked" handler="on_btnNPApply_clicked" swapped="no"/>
+                    <style>
+                      <class name="suggested-action"/>
+                    </style>
                   </object>
                   <packing>
                     <property name="expand">False</property>
