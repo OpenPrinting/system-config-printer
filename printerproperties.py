@@ -697,6 +697,13 @@ class PrinterPropertiesDialog(GtkGUI):
         self.setDataButtonState()
 
     def option_changed(self, option):
+        # Only follow ColorModel when the job option has no separate control.
+        if option is self.options.get("ColorModel"):
+            mode = self.server_side_options.get("print-color-mode")
+            if mode is not None and mode not in self.other_job_options:
+                value = self._color_modes[option.get_current_value()]
+                mode.selector.set_active(mode.supported.index(value))
+
         if option.is_changed():
             self.changed.add(option)
         else:
@@ -832,6 +839,19 @@ class PrinterPropertiesDialog(GtkGUI):
 
         self.tblJOOther.show_all ()
 
+    _color_modes = {"Gray": "monochrome", "RGB": "color", "CMYK": "color"}
+
+    def _duplicates_color_model(self, value, supported):
+        if not self.ppd or not isinstance(supported, list):
+            return False
+        if set(supported) != {"color", "monochrome"}:
+            return False
+        model = self.ppd.findOption("ColorModel")
+        if not model or self._color_modes.get(model.defchoice) != value:
+            return False
+        modes = {self._color_modes.get(c["choice"]) for c in model.choices}
+        return modes == set(supported)
+
     def add_job_option(self, name, value = "", supported = "", is_new=True,
                        editable=True):
         try:
@@ -843,9 +863,13 @@ class PrinterPropertiesDialog(GtkGUI):
             return
 
         option.is_new = is_new
+        self.server_side_options[name] = option
+        # Keep the default registered so Apply does not unset it.
+        if (not is_new and name == "print-color-mode" and
+                self._duplicates_color_model(value, supported)):
+            return
         self.other_job_options.append (option)
         self.draw_other_job_options (editable=editable)
-        self.server_side_options[name] = option
         if name in self.changed: # was deleted before
             option.is_new = False
         self.changed.add(option)
