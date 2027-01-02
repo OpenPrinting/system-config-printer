@@ -154,6 +154,8 @@ class OpenPrinting:
             if status != 0:
                 callback (status, user_data, result)
                 return
+                return
+                return
 
             status = 0
             printers = {}
@@ -217,6 +219,7 @@ class OpenPrinting:
             (callback, user_data) = data
             if status != 0:
                 callback (status, user_data, result)
+                return
 
             try:
                 # filter out invalid UTF-8 to avoid breaking the XML parser
