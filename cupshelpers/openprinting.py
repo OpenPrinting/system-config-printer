@@ -60,10 +60,15 @@ class _QueryThread (threading.Thread):
         # Headers for the post request
         headers = {"Content-type": "application/x-www-form-urlencoded",
                    "Accept": "text/plain"}
+        lang = self.parent.language
+        if isinstance(lang, (tuple, list)):
+            lang = lang[0] if lang else 'C'
+        if not lang:
+            lang = 'C'
         params = ("%s&uilanguage=%s&locale=%s" %
                   (urllib.parse.urlencode (self.parameters),
-                   self.parent.language[0],
-                   self.parent.language[0]))
+                   lang,
+                   lang))
         self.url = "https://%s%s?%s" % (self.parent.base_url, query_command, params)
         # Send request
         self.result = b''
@@ -90,9 +95,12 @@ class OpenPrinting:
         if language is None:
             import locale
             try:
-                language = locale.getlocale(locale.LC_MESSAGES)
+                loc = locale.getlocale(locale.LC_MESSAGES)
+                language = (loc[0] if isinstance(loc, (tuple, list)) and loc[0] else 'C')
             except locale.Error:
                 language = 'C'
+        elif isinstance(language, (tuple, list)):
+            language = (language[0] if language and language[0] else 'C')
         self.language = language
 
         # XXX Read configuration file.
